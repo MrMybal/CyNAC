@@ -1,0 +1,11 @@
+{
+  "name": "cynac-documentation",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "node run.mjs build",
+    "check": "node run.mjs check"
+  }
+}

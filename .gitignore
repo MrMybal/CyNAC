@@ -1,0 +1,17 @@
+/build*/
+/artifacts/
+*.user
+/.vs/
+**/node_modules/
+/.CyDocBuild/internal/
+/.CyDocBuild/vendor/
+/.CyDocBuild/*.tgz
+/.CyDocBuild/package-lock.json
+.env
+.env.*
+!.env.example
+/.codex/
+/.agents/
+/.aws/
+/VALIDATION.md
+/DESIGN.md

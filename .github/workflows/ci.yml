@@ -1,0 +1,67 @@
+name: CyNAC headless
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      run_gpu:
+        description: Run optional self-hosted Vulkan device jobs
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  CYNNL_REPOSITORY: ${{ vars.CYNNL_REPOSITORY || 'MrMybal/CyNNL' }}
+  CYNNL_REF: ${{ vars.CYNNL_REF || 'e88089a84128bd4e9cea745d92d8e41def14fdcd' }}
+jobs:
+  cpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        dsp: ['ON', 'OFF']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: CyNAC
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
+          repository: ${{ env.CYNNL_REPOSITORY }}
+          ref: ${{ env.CYNNL_REF }}
+          path: CyNNL
+      - name: Configure (no Vulkan or Slang required)
+        run: cmake -S CyNAC -B build -DCMAKE_BUILD_TYPE=Release -DCYNAC_ENABLE_VULKAN=OFF -DCYNAC_ENABLE_DSP=${{ matrix.dsp }}
+      - name: Build
+        run: cmake --build build --config Release --parallel 2
+      - name: CPU checks
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Bench and acoustic artifacts
+        if: runner.os == 'Linux' && matrix.dsp == 'ON'
+        run: ./build/cynac-bench --dump-audio artifacts
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux' && matrix.dsp == 'ON'
+        with:
+          name: acoustic-comparisons
+          path: artifacts
+  gpu:
+    if: github.event_name == 'workflow_dispatch' && inputs.run_gpu
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [rtx3090, amd, lavapipe]
+    runs-on: [self-hosted, cynac-vulkan, '${{ matrix.device }}']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: CyNAC
+      - uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.CYNNL_READ_TOKEN || github.token }}
+          repository: ${{ env.CYNNL_REPOSITORY }}
+          ref: ${{ env.CYNNL_REF }}
+          path: CyNNL
+      - run: cmake -S CyNAC -B build -DCMAKE_BUILD_TYPE=Release -DCYNAC_ENABLE_VULKAN=ON
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure

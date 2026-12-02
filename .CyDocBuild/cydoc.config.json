@@ -1,0 +1,14 @@
+{
+  "name": "CyNAC — Cy Neural Acoustic Caching",
+  "version": "0.1.0",
+  "defaultLocale": "en",
+  "homePage": "overview",
+  "locales": [
+    { "code": "en", "label": "English" },
+    { "code": "fr", "label": "Français" }
+  ],
+  "content": "manual",
+  "assets": "assets",
+  "out": "../Documentation",
+  "modules": []
+}

@@ -1,0 +1,62 @@
+---
+id: limits
+title: Limites et dépannage
+description: Choisir une charge adaptée et diagnostiquer les échecs d’intégration.
+section: Intégration
+parent: overview
+order: 80
+kind: guide
+sourceRevision: 1
+---
+
+## Inférence neuronale temps réel {#audio}
+
+Le lecteur de paramètres préparés n’alloue pas. L’inférence neuronale CPU
+alloue encore : l’API CyNNL fournie crée des vecteurs temporaires dans les appels
+MLP et CompositeEncoding. Un échauffement de la session ne supprime pas ces
+allocations. Une API workspace d’inférence fourni par l’appelant dans CyNNL est
+nécessaire pour la requête neuronale sur thread audio demandée. CyNAC ne recopie
+pas son MLP pour contourner cette limite.
+
+## Précision acoustique {#accuracy}
+
+Le modèle approxime ses cibles d’entraînement. Les scènes de référence
+utilisent une acoustique géométrique/analytique diffuse, pas un solveur d’ondes.
+Il n’existe pas d’algorithme général de graphe de portails ou de diffraction
+ondulatoire. Le réseau dirigé n’impose pas exactement la réciprocité énergétique
+de Helmholtz. L’ajustement RT60 dépend de la densité de rayons, de la résolution
+de l’histogramme et de la troncature des fenêtres de décroissance.
+
+EMA lisse les poids, pas le graphe audio complet. Appliquez des rampes aux
+coefficients de votre module, notamment lors des déplacements, mises à jour
+manquées et changements de porte.
+
+## Performances et plateformes {#performance}
+
+Lite est plus petit que Desktop, qui possède deux grilles de hachage entraînables
+et un MLP plus grand. Le benchmark distingue le temps d’inférence worker du temps
+de copie des paramètres. Les mesures décrivent le système courant et ne sont
+pas des garanties temps réel strictes. Répartissez les grandes heatmaps sur
+plusieurs frames si nécessaire.
+
+Le code utilise C++20 et Vulkan 1.3+ optionnel. Les chemins Windows x64 CPU,
+NVIDIA et AMD disposent d’exécutions locales ; ARM64 natif et Lavapipe demandent
+encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
+égalité bit à bit avec le CPU.
+
+## Diagnostiquer les échecs courants {#troubleshooting}
+
+| Symptôme | Action |
+| --- | --- |
+| CyNNL introuvable | Placer le checkout v0.2 à côté de CyNAC ou définir CYNNL_DIR |
+| Compilateur de shaders absent | Définir CYNNL_SLANGC_PATH ou utiliser le téléchargement officiel CyNNL |
+| Configuration/lot invalide | Vérifier bornes finies, capacités positives et spans correspondants |
+| Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille, capacité et propriété SPSC |
+| Readback non prêt | Interroger la fence de la soumission sur un worker ; ne pas bloquer l’audio |
+| Pool de descripteurs épuisé | Attendre tous les travaux GPU concernés, puis recycler les descripteurs |
+| Acoustique inattendue | Vérifier unités, AABB, couverture d’apprentissage, poids et fenêtre EDC |
+| Clics de réverbération | Lisser les coefficients DSP et ne pas appeler les API worker dans l’audio |
+
+L’[API publique](doc:reference) et le [contrat Vulkan](doc:vulkan) définissent
+responsabilités et synchronisation. Signalez les défauts reproductibles sur le
+suivi du projet en distinguant qualité du modèle, contrats et limites de plateforme.

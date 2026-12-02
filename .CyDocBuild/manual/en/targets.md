@@ -1,0 +1,63 @@
+---
+id: targets
+title: Rays, materials and targets
+description: Produce physical training targets from analytical or geometric acoustic paths.
+section: Integration
+parent: overview
+order: 50
+kind: guide
+revision: 1
+---
+
+## Ray sample contract {#rays}
+
+Include `cynac/core/resolve.hpp`. Each `NacRaySample` contains four energy
+contributions including their Monte Carlo weight, world-space arrival direction,
+delay in milliseconds and a `uint32_t direct` flag. Nonzero direct denotes a
+ballistic/portal transmission contribution; zero denotes reflected impulse energy.
+Do not pass unweighted identical rays and expect a sample-count-independent sum.
+
+## Resolve targets {#resolve}
+
+`resolveAcousticTargets(rays, config)` sums direct transmission and reflected
+wet energy. It builds a fixed 128-bin histogram, integrates a Schroeder EDC and
+fits its -5 to -35 dB region for each RT60 band. Empty or insufficient decay data
+falls back to 0.05 seconds.
+
+The default window is 4000 ms; per-ray energy is capped at 100. Invalid delays
+are skipped, negative/non-finite energy is removed and final outputs are bounded.
+This is finite-value filtering and contribution clamping, not a statistical
+outlier detector. Sparse paths and truncated multi-slope decays affect RT60.
+Increase `maxDelayMs` when a longer impulse window is appropriate.
+
+All direct energy and reflected energy arriving within 80 ms contribute to arrival
+direction. Only reflected energy within that window contributes to early delay.
+
+## Materials and geometry {#geometry}
+
+`NacMaterialAbsorption` supplies concrete, wood, carpet and glass examples.
+`reflectedEnergy()` applies four-band absorption; `sabineRt60()` estimates a
+room's decay from volume, surface area and material.
+
+Include `cynac/core/trace.hpp` for `NacTriangle` and `traceAcousticRays()`.
+Triangles are double-sided, in metres, with per-band absorption and transmission.
+Keep absorption + transmission ≤1. The tracer uses brute-force intersections,
+diffuse bounces and shadow connections to the listener. It has no BVH.
+
+`TraceConfig` defaults to 256 paths, four bounces and seed 42. Allocate
+`paths*(maxBounces+1)` output samples per pair. Slot zero of path zero carries
+direct energy; slot bounce+1 carries its reflected connection. The reference
+limits are 2048 paths and 16 bounces, and direct visibility traverses at most
+64 surfaces. See the [GPU buffer contract](doc:vulkan#buffers).
+
+## Analytical two-room scene {#simulator}
+
+`MultiRoomSimulator` models a concrete room at x<0 and a carpet room at x≥0.
+Its door centre defaults to (0,0,1.5). Set `doorOpen` from 0 to 1.
+`sample(query, rays, seed)` writes into supplied storage; `evaluate()`
+allocates ray storage and resolves parameters.
+
+This simulator uses Sabine decay, a frequency-dependent wall and an analytical
+portal trajectory. It is an acoustic demonstration, not a wave ground truth.
+CPU and GPU samplers use different deterministic PRNGs. Applications may replace
+both samplers with engine-native rays while retaining the resolver and learner.

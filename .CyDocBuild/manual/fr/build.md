@@ -1,0 +1,72 @@
+---
+id: build
+title: Compiler et intégrer
+description: Configurer le cœur C++20 headless ou activer l’adaptateur Vulkan.
+section: Intégration
+parent: overview
+order: 10
+kind: guide
+sourceRevision: 1
+---
+
+## Prérequis {#requirements}
+
+Utilisez CMake 3.22+ et un compilateur C++20. Placez les sources CyNNL v0.2 à
+côté de CyNAC, ou renseignez `-DCYNNL_DIR=/chemin/vers/CyNNL`. La révision
+d’intégration épinglée est `e88089a84128bd4e9cea745d92d8e41def14fdcd`.
+Le projet ne contient aucune copie de l’implémentation neuronale de CyNNL.
+
+La compilation CPU seule ne demande ni SDK Vulkan, ni Slang, ni Node.js, ni
+Python. Sous Windows, utilisez un shell développeur Visual Studio pour les
+presets Ninja.
+
+## Compilation CPU {#cpu-build}
+
+
+```sh
+cmake -S . -B build/cpu -DCMAKE_BUILD_TYPE=Release -DCYNAC_ENABLE_VULKAN=OFF -DCYNAC_ENABLE_DSP=OFF -DCYNAC_BUILD_EXAMPLES=ON
+cmake --build build/cpu --config Release --parallel
+ctest --test-dir build/cpu -C Release --output-on-failure
+```
+
+
+Lancez `cynac-parameters` depuis le dossier de compilation. Les générateurs
+multi-configuration placent les exécutables dans `Release/` ; sélectionnez
+`--config Release` à la compilation. Les presets `cpu-release` et
+`vk-release` utilisent Ninja.
+
+## Intégrer le module consommateur {#integration}
+
+
+```cmake
+set(CYNAC_ENABLE_VULKAN OFF CACHE BOOL "" FORCE)
+set(CYNAC_ENABLE_DSP OFF CACHE BOOL "" FORCE)
+set(CYNAC_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(CYNAC_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE)
+add_subdirectory(path/to/CyNAC)
+target_link_libraries(your_parameter_module PRIVATE cynac::core)
+```
+
+
+L’alias `cynac::core` se lie à `cynnl::core`. L’alias optionnel `cynac::vk`
+se lie aussi à `cynnl::vk`. Gardez votre DSP et votre implémentation audio
+dans le module consommateur, auquel vous transmettez
+[NacAcousticParams](doc:parameters).
+
+## Options {#options}
+
+| Option | Défaut | Signification |
+| --- | --- | --- |
+| CYNAC_ENABLE_VULKAN | ON | Compiler Vulkan/Slang ; OFF pour la CI headless |
+| CYNAC_ENABLE_DSP | ON | Compiler le DSP de référence et le producteur WAV dans le cœur |
+| CYNAC_BUILD_TESTS | ON | Compiler les tests CPU et les tests GPU optionnels |
+| CYNAC_BUILD_BENCHMARKS | ON | Compiler cynac-bench |
+| CYNAC_BUILD_EXAMPLES | OFF | Compiler le producteur autonome de paramètres |
+
+## Compilation Vulkan {#vulkan-build}
+
+Activez `CYNAC_ENABLE_VULKAN=ON` dans un dossier de compilation distinct.
+CyNNL configure Vulkan-Headers, volk et Slang. Renseignez `CYNNL_SLANGC_PATH`
+si Slang est installé, ou autorisez le téléchargement du compilateur officiel
+par CyNNL. Utilisez Vulkan 1.3+ et respectez le
+[contrat de durée de vie du périphérique et de la session](doc:vulkan#lifetime).

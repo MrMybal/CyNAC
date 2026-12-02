@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: MIT
+#include "vk_harness.hpp"
+#include <algorithm>
+#include <array>
+#include <cynac/core/simulator.hpp>
+#include <cynac/vk/session.hpp>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string_view>
+namespace {
+void check(bool b, const char *s) {
+    if (!b)
+        throw std::runtime_error(s);
+}
+float difference(const cynac::NacAcousticParams &a, const cynac::NacAcousticParams &b) {
+    auto x = cynac::packParams(a), y = cynac::packParams(b);
+    float d = 0;
+    for (size_t k = 0; k < 16; ++k)
+        d = std::max(d, std::fabs(x[k] - y[k]));
+    return d;
+}
+void parity(VkHarness &h, cynac::NacPreset preset = cynac::NacPreset::Lite) {
+    using namespace cynac;
+    constexpr uint32_t n = 64, raysPer = 256;
+    NacConfig cfg;
+    cfg.preset = preset;
+    cfg.maxTrainBatchSize = n;
+    cfg.emaDecay = .9f;
+    auto cpuResult = CpuNacSession::create(cfg);
+    check(cpuResult.ok(), "CPU create");
+    auto cpu = std::move(cpuResult.value());
+    auto gpuResult = vk::VkNacSession::create(*h.ctx, cfg);
+    check(gpuResult.ok(), gpuResult.status().message.c_str());
+    auto gpu = std::move(gpuResult.value());
+    requireVk(gpu.upload(h.queue, h.pool, cpu));
+    check(gpu.network().maxInferBatchSize() == cfg.maxInferBatchSize &&
+              gpu.network().maxTrainBatchSize() == n,
+          "separate batch capacities");
+    check(gpu.network().isFusedInferenceActive(), "fused inference inactive");
+    std::array<NacQuery, n> queries;
+    std::array<NacAcousticParams, n> expected{}, actual{}, pred{};
+    std::vector<NacRaySample> rays(n * raysPer);
+    MultiRoomSimulator sim;
+    sim.doorOpen = 1;
+    for (size_t i = 0; i < n; ++i) {
+        float side = i < 32 ? -1.f : 1.f;
+        queries[i] = {{side * (2 + float(i % 8) * .5f), float(i % 4) * .3f, 1.5f}, {side * 8, 2, 1.5f}};
+        sim.sample(queries[i], std::span(rays).subspan(i * raysPer, raysPer), 42 + i);
+        expected[i] = resolveAcousticTargets(std::span(rays).subspan(i * raysPer, raysPer));
+    }
+    // Exercise invalid ray filtering on identical CPU/GPU data.
+    rays[0].energy[0] = std::numeric_limits<float>::infinity();
+    rays[2].delayMs = std::numeric_limits<float>::quiet_NaN();
+    expected[0] = resolveAcousticTargets(std::span(rays).first(raysPer));
+    auto qbuf = h.buffer(sizeof(queries)), rbuf = h.buffer(rays.size() * sizeof(NacRaySample)),
+         pbuf = h.buffer(sizeof(actual)), tbuf = h.buffer(sizeof(expected));
+    requireVk(qbuf.uploadHost(queries.data(), sizeof(queries)));
+    requireVk(rbuf.uploadHost(rays.data(), rays.size() * sizeof(NacRaySample)));
+    requireVk(tbuf.uploadHost(expected.data(), sizeof(expected)));
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordResolve(cmd, rbuf.slice(), pbuf.slice(), n, raysPer));
+    });
+    requireVk(pbuf.downloadHost(actual.data(), sizeof(actual)));
+    float maxResolve = 0;
+    for (size_t i = 0; i < n; ++i)
+        maxResolve = std::max(maxResolve, difference(expected[i], actual[i]));
+    std::cout << "resolve packed max error=" << maxResolve << '\n';
+    check(maxResolve < 2e-4f, "CPU/GPU resolve parity");
+    h.run([&](VkCommandBuffer cmd) { requireVk(gpu.recordInfer(cmd, qbuf.slice(), pbuf.slice(), n)); });
+    requireVk(pbuf.downloadHost(actual.data(), sizeof(actual)));
+    requireVk(cpu.infer(queries, pred));
+    float maxInfer = 0;
+    for (size_t i = 0; i < n; ++i)
+        maxInfer = std::max(maxInfer, difference(pred[i], actual[i]));
+    std::cout << "fused query packed max error=" << maxInfer << '\n';
+    check(maxInfer < .015f, "CPU/GPU query parity");
+    // Compare online learning from identical initial weights, allowing FP16 rounding.
+    for (int step = 0; step < 12; ++step) {
+        auto l = cpu.train(queries, expected);
+        check(l.ok(), "CPU online step");
+        h.run([&](VkCommandBuffer cmd) { requireVk(gpu.recordTrain(cmd, qbuf.slice(), tbuf.slice(), n)); });
+    }
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordInfer(cmd, qbuf.slice(), pbuf.slice(), n));
+        requireVk(gpu.recordEmaReadback(cmd));
+        check(!gpu.consumeEmaReadback(h.fence, cpu).ok(), "unsignaled readback accepted");
+    });
+    requireVk(pbuf.downloadHost(actual.data(), sizeof(actual)));
+    requireVk(cpu.infer(queries, pred));
+    float trainError = 0;
+    for (size_t i = 0; i < n; ++i)
+        trainError = std::max(trainError, difference(pred[i], actual[i]));
+    std::cout << "online CPU/GPU packed max error=" << trainError << '\n';
+    check(trainError < .06f, "CPU/GPU online training parity");
+    requireVk(gpu.consumeEmaReadback(h.fence, cpu));
+    requireVk(cpu.infer(queries, pred));
+    float readbackError = 0;
+    for (size_t i = 0; i < n; ++i)
+        readbackError = std::max(readbackError, difference(pred[i], actual[i]));
+    std::cout << "EMA GPU->CPU packed max error=" << readbackError << '\n';
+    check(readbackError < .015f, "GPU EMA readback parity");
+    LockFreeAcousticReader reader(n);
+    requireVk(cpu.publish(queries, reader, 7));
+    uint64_t gen = 0;
+    check(reader.read(pred, gen) && gen == 7, "EMA CPU reader publication");
+    requireVk(gpu.recycleDescriptors(h.fence));
+}
+void geometry(VkHarness &h) {
+    using namespace cynac;
+    std::array<NacTriangle, 2> wall;
+    wall[0] = {
+        {0, -10, -10}, {0, 10, -10}, {0, 10, 10}, NacMaterialAbsorption::wood(), {.2f, .1f, .02f, .005f}};
+    wall[1] = {
+        {0, -10, -10}, {0, 10, 10}, {0, -10, 10}, NacMaterialAbsorption::wood(), {.2f, .1f, .02f, .005f}};
+    NacQuery q{{-4, 1, 1.5f}, {4, 2, 1.5f}};
+    TraceConfig tc;
+    tc.paths = 64;
+    tc.maxBounces = 2;
+    std::vector<NacRaySample> cpuRays(tc.paths * (tc.maxBounces + 1)), gpuRays(cpuRays.size());
+    requireVk(traceAcousticRays(q, wall, cpuRays, tc));
+    auto qb = h.buffer(sizeof(q)), scene = h.buffer(sizeof(wall)),
+         out = h.buffer(cpuRays.size() * sizeof(NacRaySample));
+    requireVk(qb.uploadHost(&q, sizeof(q)));
+    requireVk(scene.uploadHost(wall.data(), sizeof(wall)));
+    NacConfig cfg;
+    cfg.maxInferBatchSize = 64;
+    cfg.maxTrainBatchSize = 1;
+    auto gr = vk::VkNacSession::create(*h.ctx, cfg);
+    check(gr.ok(), gr.status().message.c_str());
+    auto gpu = std::move(gr.value());
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordTrace(cmd, qb.slice(), scene.slice(), out.slice(), 1, uint32_t(wall.size()), tc));
+    });
+    requireVk(out.downloadHost(gpuRays.data(), gpuRays.size() * sizeof(NacRaySample)));
+    auto a = resolveAcousticTargets(cpuRays), b = resolveAcousticTargets(gpuRays);
+    check(std::fabs(a.transmission[3] - .005f) < 1e-5f, "geometric wall occlusion");
+    std::cout << "geometric trace packed error=" << difference(a, b) << '\n';
+    if (difference(a, b) >= .001f) {
+        auto av = packParams(a), bv = packParams(b);
+        for (size_t k = 0; k < 16; ++k)
+            std::cout << k << ": CPU=" << av[k] << " GPU=" << bv[k] << '\n';
+        for (size_t k = 0; k < std::min(cpuRays.size(), size_t(9)); ++k)
+            std::cout << "ray " << k << " e=" << cpuRays[k].energy[0] << "/" << gpuRays[k].energy[0] << ","
+                      << gpuRays[k].energy[1] << "," << gpuRays[k].energy[2] << "," << gpuRays[k].energy[3]
+                      << " delay=" << cpuRays[k].delayMs << "/" << gpuRays[k].delayMs << '\n';
+    }
+    check(difference(a, b) < .001f, "CPU/GPU geometric ray parity");
+    // Same side of the wall exercises diffuse reflected paths and shadow connections.
+    q.listenerPos = {-3, 2, 1.5f};
+    requireVk(traceAcousticRays(q, wall, cpuRays, tc));
+    requireVk(qb.uploadHost(&q, sizeof(q)));
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordTrace(cmd, qb.slice(), scene.slice(), out.slice(), 1, uint32_t(wall.size()), tc));
+    });
+    requireVk(out.downloadHost(gpuRays.data(), gpuRays.size() * sizeof(NacRaySample)));
+    a = resolveAcousticTargets(cpuRays);
+    b = resolveAcousticTargets(gpuRays);
+    std::cout << "geometric reflected packed error=" << difference(a, b) << '\n';
+    check(a.wetDb[0] > -70 && difference(a, b) < .001f, "CPU/GPU reflected ray parity");
+    q.listenerPos = q.sourcePos;
+    requireVk(qb.uploadHost(&q, sizeof(q)));
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordTrace(cmd, qb.slice(), scene.slice(), out.slice(), 1, uint32_t(wall.size()), tc));
+    });
+    requireVk(out.downloadHost(gpuRays.data(), gpuRays.size() * sizeof(NacRaySample)));
+    check(std::fabs(resolveAcousticTargets(gpuRays).transmission[0] - 1) < 1e-6f,
+          "GPU coincident visibility");
+}
+void dynamic(VkHarness &h) {
+    using namespace cynac;
+    constexpr uint32_t n = 64, rayCount = 256;
+    NacConfig cfg;
+    cfg.emaDecay = .9f;
+    cfg.learningRate = .006f;
+    cfg.maxTrainBatchSize = n;
+    auto cr = CpuNacSession::create(cfg);
+    check(cr.ok(), "dynamic CPU create");
+    auto cpu = std::move(cr.value());
+    auto gr = vk::VkNacSession::create(*h.ctx, cfg);
+    check(gr.ok(), gr.status().message.c_str());
+    auto gpu = std::move(gr.value());
+    requireVk(gpu.upload(h.queue, h.pool, cpu));
+    std::array<NacQuery, n> q;
+    for (size_t i = 0; i < n; ++i)
+        q[i] = {{-3 - float(i % 8) * .3f, float(i / 8) * .2f, 1.5f}, {4, 2, 1.5f}};
+    auto qb = h.buffer(sizeof(q)), rays = h.buffer(uint64_t(n) * rayCount * sizeof(NacRaySample)),
+         targets = h.buffer(n * 64), out = h.buffer(n * 64);
+    requireVk(qb.uploadHost(q.data(), sizeof(q)));
+    std::array<NacAcousticParams, n> pred{}, resolved{};
+    float startError = 0, lastError = 0, jump = 0, previous = 0;
+    MultiRoomSimulator sim;
+    for (int frame = -80; frame < 180; ++frame) {
+        float opening = frame >= 20 ? 1.f : 0.f;
+        h.run([&](VkCommandBuffer cmd) {
+            requireVk(gpu.recordSimulate(cmd, qb.slice(), rays.slice(), n, rayCount, opening, 42));
+            requireVk(gpu.recordResolve(cmd, rays.slice(), targets.slice(), n, rayCount));
+            requireVk(gpu.recordTrain(cmd, qb.slice(), targets.slice(), n));
+            requireVk(gpu.recordInfer(cmd, qb.slice(), out.slice(), n));
+        });
+        requireVk(out.downloadHost(pred.data(), sizeof(pred)));
+        if (frame == 20)
+            startError = std::fabs(pred[0].transmission[3] - .8f);
+        if (frame >= 20)
+            jump = std::max(jump, std::fabs(pred[0].transmission[3] - previous));
+        previous = pred[0].transmission[3];
+        if (frame == 179) {
+            requireVk(targets.downloadHost(resolved.data(), sizeof(resolved)));
+            sim.doorOpen = 1;
+            double trans = 0, rt = 0, wet = 0, angle = 0;
+            for (size_t i = 0; i < n; ++i) {
+                auto ref = sim.evaluate(q[i], 10000, 991 + i);
+                for (size_t b = 0; b < 4; ++b) {
+                    trans += std::fabs(10 * std::log10(std::max(pred[i].transmission[b], 1e-8f) /
+                                                       std::max(ref.transmission[b], 1e-8f)));
+                    rt += std::fabs(pred[i].rt60[b] / ref.rt60[b] - 1) * 100;
+                    wet += std::fabs(pred[i].wetDb[b] - ref.wetDb[b]);
+                }
+                angle += std::acos(std::clamp(dot(normalized(pred[i].portalDir), normalized(ref.portalDir)),
+                                              -1.f, 1.f)) *
+                         57.29578f;
+            }
+            std::cout << "dynamic learned vs 10000-ray reference (64 pairs): transmission=" << trans / (n * 4)
+                      << " dB RT60=" << rt / (n * 4) << "% wet=" << wet / (n * 4)
+                      << " dB portal=" << angle / n << " deg\n";
+            check(trans / (n * 4) < 2 && rt / (n * 4) < 25 && wet / (n * 4) < 6 && angle / n < 25,
+                  "dynamic accuracy thresholds");
+        }
+        requireVk(gpu.recycleDescriptors(h.fence));
+    }
+    lastError = std::fabs(pred[0].transmission[3] - .8f);
+    std::cout << "GPU door error " << startError << " -> " << lastError << ", max jump=" << jump << '\n';
+    check(lastError < startError * .3f && jump < .2f, "GPU door reconvergence");
+}
+} // namespace
+int main(int argc, char **argv) {
+    std::cout << std::unitbuf;
+    try {
+        VkHarness h;
+        std::string reason;
+        if (!h.init(reason)) {
+            std::cout << "SKIP: " << reason << '\n';
+            return 77;
+        }
+        auto selected = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
+        if (selected.empty() || selected == "--parity")
+            parity(h);
+        if (selected.empty() || selected == "--hash")
+            parity(h, cynac::NacPreset::Desktop);
+        if (selected.empty() || selected == "--geometry")
+            geometry(h);
+        if (selected.empty() || selected == "--dynamic")
+            dynamic(h);
+        check(selected.empty() || selected == "--parity" || selected == "--hash" ||
+                  selected == "--geometry" || selected == "--dynamic",
+              "Unknown test selection");
+        check(h.validationErrors == 0, "Vulkan validation errors");
+        std::cout << "All Vulkan checks passed\n";
+        return 0;
+    } catch (const std::exception &e) {
+        std::cerr << "FAIL: " << e.what() << '\n';
+        return 1;
+    }
+}
