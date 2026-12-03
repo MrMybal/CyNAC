@@ -20,8 +20,8 @@ Les symboles du cœur sont dans `cynac`, ceux de la session GPU dans
 | cynac/core/resolve.hpp | resolveAcousticTargets |
 | cynac/core/session.hpp | CpuNacSession |
 | cynac/core/reader.hpp | LockFreeAcousticReader |
-| cynac/core/trace.hpp | NacTriangle, TraceConfig, traceAcousticRays |
-| cynac/core/simulator.hpp | MultiRoomSimulator |
+| cynac/core/trace.hpp | NacTriangle, TraceConfig, NacBvhNode, NacSceneLayout, NacAcousticScene, traceAcousticRays |
+| cynac/core/simulator.hpp | NacRoom, MultiRoomSimulator |
 | cynac/core/dsp.hpp | ReferenceDsp et writeWav optionnels |
 | cynac/vk/session.hpp | VkNacSession et alias BufferSlice |
 
@@ -47,7 +47,9 @@ maintenez les tailles de buffers et la configuration valides.
 
 `LockFreeAcousticReader(capacity=128)` n’est pas copiable. Ses méthodes
 `publish(span<const NacAcousticParams>, generation)` et
-`read(span<NacAcousticParams>, generationRef)` renvoient bool. Seul le
+`read(span<NacAcousticParams>, generationRef)` (nombre exact) et
+`read(span<NacAcousticParams>, generationRef, countRef)` (sortie au moins aussi
+grande que le lot publié, dont le nombre est renvoyé) renvoient bool. Seul le
 chemin de lecture appartient au callback audio. Voir le [contrat complet](doc:realtime).
 
 ## Fonctions de cibles et représentation {#helpers}
@@ -61,8 +63,11 @@ chemin de lecture appartient au callback audio. Voir le [contrat complet](doc:re
 - `reflectedEnergy(energy, material)` : appliquer l’absorption par bande.
 - `sabineRt60(volume, surface, material)` : fournir quatre temps de décroissance.
 - `resolveAcousticTargets(rays, ResolveConfig={})` : agréger les cibles physiques.
-- `traceAcousticRays(query, triangles, output, TraceConfig={})` : remplir les
-  échantillons géométriques dimensionnés par l’appelant et renvoyer Status.
+- `NacAcousticScene::build(triangles)` : scène avec BVH (Result) ; `layout()`,
+  `gpuBytes()` et `writeGpu(bytes)` fournissent son envoi au GPU.
+- `traceAcousticRays(query, scene, output, TraceConfig={})` : remplir les
+  échantillons géométriques dimensionnés par l’appelant et renvoyer Status. La
+  surcharge qui prend une liste de triangles est la référence exhaustive.
 
 ## Membres Vulkan {#vk-api}
 
@@ -75,8 +80,10 @@ déplaçable et non copiable. Ses méthodes d’enregistrement renvoient Status 
 | recordInfer(cmd, queries, params, count) | Écrire les paramètres physiques |
 | recordTrain(cmd, queries, targets, count) | Entraîner depuis les cibles physiques |
 | recordResolve(cmd, rays, params, count, raysPerQuery, config) | Agréger les trajets par requête |
-| recordSimulate(cmd, queries, rays, count, raysPerQuery, doorOpen, seed) | Générateur analytique à deux pièces |
-| recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Générateur géométrique diffus |
+| recordSimulate(cmd, queries, rays, count, raysPerQuery, simulator, seed) | Générateur analytique à deux pièces (porte, pièces) |
+| recordSimulate(cmd, queries, rays, count, raysPerQuery, doorOpen, seed) | Idem, pièces par défaut |
+| recordTrace(cmd, queries, scene, rays, count, layout, config) | Générateur géométrique diffus, scène BVH |
+| recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Idem, recherche exhaustive (≤ 65536 triangles) |
 | recordEmaReadback(cmd) | Enregistrer une copie de staging asynchrone |
 | consumeEmaReadback(fence, cpu) | Importer les poids d’inférence terminés |
 | beginFrame(slot) | Cadencement des frames si `maxFramesInFlight > 0` |

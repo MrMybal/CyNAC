@@ -41,10 +41,18 @@ room's decay from volume, surface area and material.
 
 Include `cynac/core/trace.hpp` for `NacTriangle` and `traceAcousticRays()`.
 Triangles are double-sided, in metres, with per-band absorption and transmission.
-Keep absorption + transmission ≤1. The tracer uses brute-force intersections,
-diffuse bounces and shadow connections to the listener. It has no BVH.
+Keep absorption + transmission ≤1. The tracer uses diffuse bounces and shadow
+connections to the listener.
 
-`TraceConfig` defaults to 256 paths, four bounces and seed 42. Allocate
+Build a `NacAcousticScene` once from your triangles (on a worker: it allocates).
+`NacAcousticScene::build()` sorts them into a binned-SAH BVH, so each ray costs
+O(log triangles) instead of O(triangles); non-finite vertices are rejected. Pass
+the scene to `traceAcousticRays(query, scene, output, config)`. The overload
+taking a raw triangle span is a brute-force reference for small scenes; both give
+the same rays.
+
+`TraceConfig` defaults to 256 paths, four bounces and seed 42. Each path's
+random stream is derived from the seed through a PCG hash. Allocate
 `paths*(maxBounces+1)` output samples per pair. Slot zero of path zero carries
 direct energy; slot bounce+1 carries its reflected connection. The reference
 limits are 2048 paths and 16 bounces, and direct visibility traverses at most
@@ -52,8 +60,11 @@ limits are 2048 paths and 16 bounces, and direct visibility traverses at most
 
 ## Analytical two-room scene {#simulator}
 
-`MultiRoomSimulator` models a concrete room at x<0 and a carpet room at x≥0.
-Its door centre defaults to (0,0,1.5). Set `doorOpen` from 0 to 1.
+`MultiRoomSimulator` models two rooms split by the plane x=0: `left` (x<0,
+concrete by default) and `right` (x≥0, carpet). Each `NacRoom` has a volume,
+a surface and a material, giving its Sabine RT60 (`leftRt60()`, `rightRt60()`).
+The door centre defaults to (0,0,1.5). Set `doorOpen` from 0 to 1. The GPU
+sampler reads the same door position and rooms.
 `sample(query, rays, seed)` writes into supplied storage; `evaluate()`
 allocates ray storage and resolves parameters.
 

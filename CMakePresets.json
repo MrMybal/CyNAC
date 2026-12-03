@@ -1,9 +1,22 @@
 {
   "version": 3,
   "configurePresets": [
-    {"name":"cpu-release","generator":"Ninja","binaryDir":"${sourceDir}/build/cpu-release","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CYNAC_ENABLE_VULKAN":"OFF"}},
-    {"name":"vk-release","generator":"Ninja","binaryDir":"${sourceDir}/build/vk-release","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CYNAC_ENABLE_VULKAN":"ON"}}
+    {"name":"base","hidden":true,"generator":"Ninja","binaryDir":"${sourceDir}/build/${presetName}"},
+    {"name":"cpu-release","inherits":"base","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CYNAC_ENABLE_VULKAN":"OFF"}},
+    {"name":"cpu-debug","inherits":"base","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug","CYNAC_ENABLE_VULKAN":"OFF"}},
+    {"name":"vk-release","inherits":"base","cacheVariables":{"CMAKE_BUILD_TYPE":"Release","CYNAC_ENABLE_VULKAN":"ON"}},
+    {"name":"vk-debug","inherits":"base","cacheVariables":{"CMAKE_BUILD_TYPE":"Debug","CYNAC_ENABLE_VULKAN":"ON"}}
   ],
-  "buildPresets": [{"name":"cpu-release","configurePreset":"cpu-release"},{"name":"vk-release","configurePreset":"vk-release"}],
-  "testPresets": [{"name":"cpu-release","configurePreset":"cpu-release","output":{"outputOnFailure":true}},{"name":"vk-release","configurePreset":"vk-release","output":{"outputOnFailure":true}}]
+  "buildPresets": [
+    {"name":"cpu-release","configurePreset":"cpu-release"},
+    {"name":"cpu-debug","configurePreset":"cpu-debug"},
+    {"name":"vk-release","configurePreset":"vk-release"},
+    {"name":"vk-debug","configurePreset":"vk-debug"}
+  ],
+  "testPresets": [
+    {"name":"cpu-release","configurePreset":"cpu-release","output":{"outputOnFailure":true}},
+    {"name":"cpu-debug","configurePreset":"cpu-debug","output":{"outputOnFailure":true}},
+    {"name":"vk-release","configurePreset":"vk-release","output":{"outputOnFailure":true}},
+    {"name":"vk-debug","configurePreset":"vk-debug","output":{"outputOnFailure":true}}
+  ]
 }

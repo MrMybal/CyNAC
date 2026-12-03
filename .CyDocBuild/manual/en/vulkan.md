@@ -55,6 +55,7 @@ recording threads.
 | NacAcousticParams | 64 | Physical 16-float output, not packed neural values |
 | NacRaySample | 36 | Energy×4, arrival XYZ, delay float, direct uint32 |
 | NacTriangle | 68 | Three XYZ vertices, absorption×4, transmission×4 |
+| NacBvhNode | 32 | Min XYZ, first/left uint32, max XYZ, triangle count uint32 |
 
 Slices require storage-buffer usage, sufficient range and the device's storage
 offset alignment. Pass non-overlapping input/output regions. Transfer readback
@@ -62,9 +63,17 @@ also needs the appropriate transfer usage. Acoustic passes insert internal
 compute dependencies. External host/transfer/graphics writes, cross-queue
 ownership and CPU output visibility remain your synchronization responsibility.
 
-`recordResolve()` accepts consecutive rays per query. For `recordTrace()`,
+`recordResolve()` accepts consecutive rays per query; it runs one 64-thread
+workgroup per query and keeps the CPU summation order. For `recordTrace()`,
 the number of output samples per query is `paths*(maxBounces+1)`.
 Pass that value as `raysPerQuery` when resolving geometric paths.
+
+For a BVH scene, upload `NacAcousticScene::writeGpu()` (triangles in BVH order,
+then the nodes) into one storage buffer and pass `scene.layout()` to
+`recordTrace()`. The GPU traversal is the CPU one: results match
+`traceAcousticRays(query, scene, ...)` within float tolerance. The overload
+taking a triangle count runs the brute-force loop and is limited to 65536
+triangles, since one long dispatch can trigger a driver timeout (TDR).
 
 ## Transfer EMA to the CPU worker {#ema}
 

@@ -1,0 +1,26 @@
+# CyNAC CMake package configuration.
+#
+#   find_package(CyNAC 0.1 REQUIRED)
+#   target_link_libraries(app PRIVATE cynac::core)   # C++20 CPU library
+#   target_link_libraries(app PRIVATE cynac::vk)     # Vulkan 1.3 / Slang adapter (if CYNAC_VULKAN_ENABLED)
+#
+# Variables: CYNAC_VULKAN_ENABLED, CYNAC_PUBLIC_SLANG_DIR (cynac.slang, for your own Slang passes).
+
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(CyNNL 0.3 CONFIG)
+
+set(CYNAC_VULKAN_ENABLED @CYNAC_CFG_VULKAN@)
+if(CYNAC_VULKAN_ENABLED AND NOT TARGET cynnl::vk)
+  set(CyNAC_FOUND FALSE)
+  set(CyNAC_NOT_FOUND_MESSAGE "CyNAC was built with Vulkan but the installed CyNNL has no cynnl::vk")
+  return()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/CyNACTargets.cmake")
+set_and_check(CYNAC_PUBLIC_SLANG_DIR "@PACKAGE_CYNAC_INSTALL_SLANGDIR@")
+
+set(CyNAC_core_FOUND TRUE)
+set(CyNAC_vk_FOUND ${CYNAC_VULKAN_ENABLED})
+check_required_components(CyNAC)

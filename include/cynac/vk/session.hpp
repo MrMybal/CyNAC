@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 #include <cynac/core/session.hpp>
+#include <cynac/core/simulator.hpp>
 #include <cynac/core/trace.hpp>
 #include <cynnl/vk/network.hpp>
 #include <memory>
@@ -37,11 +38,21 @@ class VkNacSession {
     cynnl::Status recordTrain(VkCommandBuffer, BufferSlice queries, BufferSlice targets, uint32_t count);
     cynnl::Status recordResolve(VkCommandBuffer, BufferSlice rays, BufferSlice params, uint32_t count,
                                 uint32_t raysPerQuery, ResolveConfig = {});
-    // Analytic two-room reference sampler, not a general geometry ray tracer.
+    // Analytic two-room reference sampler, not a general geometry ray tracer. Uses the simulator's
+    // door position and room RT60 (same model as MultiRoomSimulator::sample; GPU random streams
+    // differ from the CPU ones).
+    cynnl::Status recordSimulate(VkCommandBuffer, BufferSlice queries, BufferSlice rays, uint32_t count,
+                                 uint32_t raysPerQuery, const MultiRoomSimulator &, uint32_t seed = 42);
+    // Default MultiRoomSimulator with the given door opening.
     cynnl::Status recordSimulate(VkCommandBuffer, BufferSlice queries, BufferSlice rays, uint32_t count,
                                  uint32_t raysPerQuery, float doorOpen, uint32_t seed = 42);
     // General triangle geometry, diffuse multi-bounce paths + shadow connections.
     // Output count per query = paths*(maxBounces+1), suitable for recordResolve.
+    // `scene` holds NacAcousticScene::writeGpu() bytes; layout = NacAcousticScene::layout().
+    // BVH traversal (O(log triangles) per ray), same results as traceAcousticRays(query, scene, ...).
+    cynnl::Status recordTrace(VkCommandBuffer, BufferSlice queries, BufferSlice scene, BufferSlice rays,
+                              uint32_t count, NacSceneLayout layout, TraceConfig = {});
+    // Unsorted NacTriangle array, brute force (<= 65536 triangles; prefer the BVH overload).
     cynnl::Status recordTrace(VkCommandBuffer, BufferSlice queries, BufferSlice triangles, BufferSlice rays,
                               uint32_t count, uint32_t triangleCount, TraceConfig = {});
     // One staging slot (CyNNL recordWeightsReadback). Record after training; ends with a

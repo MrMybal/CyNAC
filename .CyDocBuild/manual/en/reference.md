@@ -20,8 +20,8 @@ All core symbols are in namespace `cynac`. GPU session symbols are in
 | cynac/core/resolve.hpp | resolveAcousticTargets |
 | cynac/core/session.hpp | CpuNacSession |
 | cynac/core/reader.hpp | LockFreeAcousticReader |
-| cynac/core/trace.hpp | NacTriangle, TraceConfig, traceAcousticRays |
-| cynac/core/simulator.hpp | MultiRoomSimulator |
+| cynac/core/trace.hpp | NacTriangle, TraceConfig, NacBvhNode, NacSceneLayout, NacAcousticScene, traceAcousticRays |
+| cynac/core/simulator.hpp | NacRoom, MultiRoomSimulator |
 | cynac/core/dsp.hpp | Optional ReferenceDsp and writeWav |
 | cynac/vk/session.hpp | VkNacSession and BufferSlice alias |
 
@@ -47,7 +47,9 @@ integration; maintain valid buffer sizes and configuration.
 
 `LockFreeAcousticReader(capacity=128)` is non-copyable. Its
 `publish(span<const NacAcousticParams>, generation)` and
-`read(span<NacAcousticParams>, generationRef)` return bool. Only its read path
+`read(span<NacAcousticParams>, generationRef)` (exact count) and
+`read(span<NacAcousticParams>, generationRef, countRef)` (output of at least the
+published count, which is reported) return bool. Only its read path
 belongs in the audio callback. See the [complete contract](doc:realtime).
 
 ## Target and representation helpers {#helpers}
@@ -61,8 +63,11 @@ belongs in the audio callback. See the [complete contract](doc:realtime).
 - `reflectedEnergy(energy, material)`: apply four-band absorption.
 - `sabineRt60(volume, surface, material)`: return four decay times.
 - `resolveAcousticTargets(rays, ResolveConfig={})`: aggregate physical targets.
-- `traceAcousticRays(query, triangles, output, TraceConfig={})`: fill
-  caller-sized geometric samples and return Status.
+- `NacAcousticScene::build(triangles)`: BVH scene (Result); `layout()`,
+  `gpuBytes()` and `writeGpu(bytes)` give its GPU upload.
+- `traceAcousticRays(query, scene, output, TraceConfig={})`: fill
+  caller-sized geometric samples and return Status. The overload taking a
+  triangle span is the brute-force reference.
 
 ## Vulkan members {#vk-api}
 
@@ -75,8 +80,10 @@ and non-copyable. Its recording methods return Status:
 | recordInfer(cmd, queries, params, count) | Write physical parameters |
 | recordTrain(cmd, queries, targets, count) | Train with physical targets |
 | recordResolve(cmd, rays, params, count, raysPerQuery, config) | Resolve per-query paths |
-| recordSimulate(cmd, queries, rays, count, raysPerQuery, doorOpen, seed) | Analytical two-room sampler |
-| recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Diffuse geometric sampler |
+| recordSimulate(cmd, queries, rays, count, raysPerQuery, simulator, seed) | Analytical two-room sampler (door, rooms) |
+| recordSimulate(cmd, queries, rays, count, raysPerQuery, doorOpen, seed) | Same, default rooms |
+| recordTrace(cmd, queries, scene, rays, count, layout, config) | Diffuse geometric sampler, BVH scene |
+| recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Same, brute force (≤ 65536 triangles) |
 | recordEmaReadback(cmd) | Record one asynchronous staging copy |
 | consumeEmaReadback(fence, cpu) | Import completed inference weights |
 | beginFrame(slot) | Frame pacing when `maxFramesInFlight > 0` |

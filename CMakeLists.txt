@@ -6,6 +6,9 @@ option(CYNAC_BUILD_BENCHMARKS "Build latency and acoustic validation bench" ON)
 option(CYNAC_ENABLE_DSP "Build optional reference DSP and WAV writer" ON)
 option(CYNAC_BUILD_EXAMPLES "Build the standalone parameter producer example" OFF)
 option(CYNAC_USE_INSTALLED_CYNNL "Use an installed CyNNL package (find_package) instead of CYNNL_DIR" OFF)
+# Exported targets must reference an installed CyNNL, so install rules need CYNAC_USE_INSTALLED_CYNNL.
+option(CYNAC_INSTALL "Generate install rules and the CyNAC CMake package" ${CYNAC_USE_INSTALLED_CYNNL})
+include(GNUInstallDirs)
 set(CYNNL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../CyNNL" CACHE PATH "Unmodified CyNNL >= 0.3 source tree")
 if(NOT TARGET cynnl::core)
   if(CYNAC_USE_INSTALLED_CYNNL)
@@ -23,7 +26,9 @@ endif()
 add_library(cynac_core STATIC src/core/acoustics.cpp src/core/session.cpp src/core/reader.cpp src/core/simulator.cpp src/core/trace.cpp)
 add_library(cynac::core ALIAS cynac_core)
 target_compile_features(cynac_core PUBLIC cxx_std_20)
-target_include_directories(cynac_core PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>")
+target_include_directories(cynac_core PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+                                             "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+set_target_properties(cynac_core PROPERTIES EXPORT_NAME core DEBUG_POSTFIX d)
 target_link_libraries(cynac_core PUBLIC cynnl::core)
 if(CYNAC_ENABLE_DSP)
   target_sources(cynac_core PRIVATE src/core/dsp.cpp)
@@ -71,4 +76,44 @@ endif()
 if(CYNAC_BUILD_EXAMPLES)
   add_executable(cynac-parameters examples/parameters.cpp)
   target_link_libraries(cynac-parameters PRIVATE cynac::core)
+  cynac_warnings(cynac-parameters)
+endif()
+# ---------------------------------------------------------------------------
+# Install / export: find_package(CyNAC) -> cynac::core, cynac::vk
+#   include/cynac/...            public headers
+#   lib/cmake/CyNAC/             CyNACConfig*.cmake, CyNACTargets*.cmake
+#   share/cynac/slang/           public Slang module (cynac.slang)
+# ---------------------------------------------------------------------------
+if(CYNAC_INSTALL)
+  if(NOT CYNAC_USE_INSTALLED_CYNNL)
+    message(FATAL_ERROR "CYNAC_INSTALL requires CYNAC_USE_INSTALLED_CYNNL=ON (install CyNNL 0.3 first)")
+  endif()
+  include(CMakePackageConfigHelpers)
+  set(CYNAC_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/CyNAC" CACHE STRING "CyNAC CMake package directory")
+  set(CYNAC_INSTALL_SLANGDIR "${CMAKE_INSTALL_DATADIR}/cynac/slang" CACHE STRING "CyNAC public Slang directory")
+  set(_cynac_install_targets cynac_core)
+  set(_cynac_header_excludes PATTERN "vk" EXCLUDE)
+  if(TARGET cynac_vk)
+    list(APPEND _cynac_install_targets cynac_vk)
+    set(_cynac_header_excludes "")
+  endif()
+  install(TARGETS ${_cynac_install_targets} EXPORT CyNACTargets
+          ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+          LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
+          RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+  install(DIRECTORY include/cynac DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+          FILES_MATCHING PATTERN "*.hpp" ${_cynac_header_excludes})
+  install(DIRECTORY shaders/public/ DESTINATION "${CYNAC_INSTALL_SLANGDIR}" FILES_MATCHING PATTERN "*.slang")
+  install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/cynac/licenses")
+  install(EXPORT CyNACTargets NAMESPACE cynac:: FILE CyNACTargets.cmake DESTINATION "${CYNAC_INSTALL_CMAKEDIR}")
+  set(CYNAC_CFG_VULKAN FALSE)
+  if(TARGET cynac_vk)
+    set(CYNAC_CFG_VULKAN TRUE)
+  endif()
+  configure_package_config_file(cmake/CyNACConfig.cmake.in "${PROJECT_BINARY_DIR}/CyNACConfig.cmake"
+                                INSTALL_DESTINATION "${CYNAC_INSTALL_CMAKEDIR}" PATH_VARS CYNAC_INSTALL_SLANGDIR)
+  write_basic_package_version_file("${PROJECT_BINARY_DIR}/CyNACConfigVersion.cmake" VERSION ${PROJECT_VERSION}
+                                   COMPATIBILITY SameMinorVersion)
+  install(FILES "${PROJECT_BINARY_DIR}/CyNACConfig.cmake" "${PROJECT_BINARY_DIR}/CyNACConfigVersion.cmake"
+          DESTINATION "${CYNAC_INSTALL_CMAKEDIR}")
 endif()

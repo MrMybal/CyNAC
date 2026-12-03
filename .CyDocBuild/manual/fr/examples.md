@@ -57,8 +57,11 @@ les paramètres assainis avec une rampe de coefficients de 25 ms.
 `process(mono, stereo)` attend exactement deux floats de sortie par
 échantillon mono. Il applique occlusion à quatre bandes, FDN léger à quatre
 canaux par bande et panoramique stéréo guidé par la direction. Le traitement ne
-redimensionne pas ses buffers. `writeWav(path, data, sampleRate, channels)`
-écrit du PCM16 mono/stéréo sur un worker.
+redimensionne pas ses buffers. Les états de rétroaction sont ramenés à zéro
+sous -300 dBFS : un long silence ne laisse jamais le réseau dans des flottants
+dénormalisés, lents à traiter. Les gains de rétroaction suivent le RT60 lissé
+tous les 32 échantillons. `writeWav(path, data, sampleRate, channels)` écrit
+du PCM16 little-endian mono/stéréo sur un worker.
 
 Ce module est une référence. Votre application peut consommer les paramètres
 avec ses filtres, réverbérations, spatialiseur ou middleware existants.

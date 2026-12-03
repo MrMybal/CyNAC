@@ -40,10 +40,24 @@ if (reader.read(output, generation)) {
 ```
 
 
-The output span must contain exactly the published number of sources.
-`read()` makes one attempt, claims a slot atomically and copies a complete
-batch. It has no retry loop, mutex or allocation. On contention or a size
-mismatch it returns false without modifying the output or generation.
+With `read(output, generation)` the output span must contain exactly the
+published number of sources. `read()` makes one attempt, claims a slot
+atomically and copies a complete batch. It has no retry loop, mutex or
+allocation. On contention or a size mismatch it returns false without modifying
+the output or generation.
+
+When the number of sources can change, size the output to `capacity()` and use
+the counting overload:
+
+```cpp
+uint32_t count = 0;
+if (reader.read(output, generation, count)) {
+    // The first `count` entries are the new batch.
+}
+```
+
+It accepts any output of at least the published count and reports that count,
+even when the output is too short (it then returns false and copies nothing).
 
 The reader supports **one producer and one consumer**. Do not destroy it while
 either thread may use it. A producer can return false when the alternate slot

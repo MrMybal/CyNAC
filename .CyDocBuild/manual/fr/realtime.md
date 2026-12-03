@@ -40,10 +40,25 @@ if (reader.read(output, generation)) {
 ```
 
 
-Le span de sortie doit avoir exactement le nombre de sources publiées.
-`read()` fait un seul essai, réserve atomiquement un tampon et copie un lot
-complet. Il ne contient ni boucle de réessai, ni mutex, ni allocation. En cas de
-contention ou de taille incorrecte, il renvoie false sans modifier sortie ou génération.
+Avec `read(output, generation)`, le span de sortie doit avoir exactement le
+nombre de sources publiées. `read()` fait un seul essai, réserve atomiquement
+un tampon et copie un lot complet. Il ne contient ni boucle de réessai, ni
+mutex, ni allocation. En cas de contention ou de taille incorrecte, il renvoie
+false sans modifier sortie ou génération.
+
+Si le nombre de sources peut changer, dimensionnez la sortie à `capacity()` et
+utilisez la surcharge qui renvoie le nombre :
+
+```cpp
+uint32_t count = 0;
+if (reader.read(output, generation, count)) {
+    // Les `count` premières entrées forment le nouveau lot.
+}
+```
+
+Elle accepte toute sortie au moins aussi grande que le lot publié et renvoie
+ce nombre, même quand la sortie est trop courte (elle renvoie alors false et ne
+copie rien).
 
 Le lecteur accepte **un seul producteur et un seul consommateur**. Ne le
 détruisez pas tant que l’un des threads peut l’utiliser. Le producteur peut

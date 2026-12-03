@@ -43,8 +43,9 @@ du périphérique, des callbacks audio et du graphe DSP.
   séparées, passes Slang de préparation/agrégation et readback EMA asynchrone.
 - **Lecteur de paramètres audio** : double tampon SPSC, lectures bornées sans
   allocation, mutex ni destruction liée à un comptage de références.
-- **Entrées acoustiques** : quatre bandes, estimation EDC/RT60, petit traceur
-  diffus sur triangles et simulateur analytique à deux pièces et porte mobile.
+- **Entrées acoustiques** : quatre bandes, estimation EDC/RT60, traceur diffus
+  sur triangles avec BVH (CPU et GPU) et simulateur analytique à deux pièces et
+  porte mobile.
 - **Exemples** : producteur de paramètres, benchmark de latence, DSP de référence
   optionnel, comparaisons WAV et champ acoustique PPM.
 

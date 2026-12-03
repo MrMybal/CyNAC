@@ -45,10 +45,19 @@ estime la décroissance selon volume, surface et matériau.
 Incluez `cynac/core/trace.hpp` pour `NacTriangle` et
 `traceAcousticRays()`. Les triangles sont double face, en mètres, avec
 absorption et transmission par bande. Gardez absorption + transmission ≤1.
-Le traceur effectue des intersections exhaustives, rebonds diffus et connexions
-d’ombre vers l’auditeur. Il ne possède pas de BVH.
+Le traceur effectue des rebonds diffus et des connexions d’ombre vers
+l’auditeur.
+
+Construisez une `NacAcousticScene` une fois à partir de vos triangles (sur un
+thread de travail : elle alloue). `NacAcousticScene::build()` les range dans un
+BVH à SAH par paniers : chaque rayon coûte O(log triangles) au lieu de
+O(triangles). Les sommets non finis sont refusés. Passez la scène à
+`traceAcousticRays(query, scene, output, config)`. La surcharge qui prend une
+liste brute de triangles est une référence exhaustive pour les petites scènes ;
+les deux produisent les mêmes rayons.
 
 `TraceConfig` propose par défaut 256 trajets, quatre rebonds et seed 42.
+Le flux aléatoire de chaque trajet est dérivé de la graine par un hachage PCG.
 Allouez `paths*(maxBounces+1)` sorties par paire. La case zéro du trajet zéro
 porte l’énergie directe ; la case bounce+1 sa connexion réfléchie. Les limites
 de référence sont 2048 trajets et 16 rebonds ; la visibilité directe traverse
@@ -56,9 +65,12 @@ au plus 64 surfaces. Voir le [contrat des buffers GPU](doc:vulkan#buffers).
 
 ## Scène analytique à deux pièces {#simulator}
 
-`MultiRoomSimulator` représente une pièce béton à x<0 et une pièce tapis à
-x≥0. Le centre de porte par défaut vaut (0,0,1.5). Réglez `doorOpen` entre 0
-et 1. `sample(query, rays, seed)` écrit dans le stockage fourni ;
+`MultiRoomSimulator` représente deux pièces séparées par le plan x=0 :
+`left` (x<0, béton par défaut) et `right` (x≥0, tapis). Chaque `NacRoom` a un
+volume, une surface et un matériau, qui donnent son RT60 de Sabine
+(`leftRt60()`, `rightRt60()`). Le centre de porte par défaut vaut (0,0,1.5).
+Réglez `doorOpen` entre 0 et 1. Le générateur GPU lit la même porte et les
+mêmes pièces. `sample(query, rays, seed)` écrit dans le stockage fourni ;
 `evaluate()` alloue les rayons puis résout les paramètres.
 
 Le simulateur utilise une décroissance de Sabine, un mur dépendant de la

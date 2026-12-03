@@ -47,9 +47,9 @@ validation. GPU FP16 results use tolerances rather than bitwise CPU parity.
 | CyNNL not found | Place the 0.3 checkout next to CyNAC or set CYNNL_DIR |
 | Missing shader compiler | Set CYNNL_SLANGC_PATH or use CyNNL's official fetch |
 | Invalid configuration/batch | Check finite bounds, positive capacities and matching spans |
-| Reader returns false | Keep the prior batch; check count, capacity and SPSC ownership |
+| Reader returns false | Keep the prior batch; check count (or use the counting `read`), capacity and SPSC ownership |
 | Readback not ready | Poll the matching submitted fence on a worker; do not block audio |
-| Descriptor pool exhausted | Wait for all referencing GPU work, then recycle descriptors |
+| Descriptor arena exhausted | Set `maxFramesInFlight` and call `beginFrame(slot)` once the slot's frame has completed |
 | Unexpected acoustics | Check units, AABB, training coverage, ray weights and EDC window |
 | Reverb clicks | Smooth consuming DSP coefficients and avoid invoking worker APIs in audio |
 

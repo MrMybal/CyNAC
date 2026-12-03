@@ -32,7 +32,8 @@ ctest --test-dir build/cpu -C Release --output-on-failure
 
 Run `cynac-parameters` from the build directory. Multi-configuration generators
 place executables under `Release/`; select `--config Release` when building.
-The `cpu-release` and `vk-release` CMake presets use Ninja.
+The `cpu-release`, `cpu-debug`, `vk-release` and `vk-debug` CMake presets use
+Ninja and build into `build/<preset>`.
 
 ## Integrate a consuming module {#integration}
 
@@ -51,6 +52,25 @@ The `cynac::core` alias links to `cynnl::core`. The optional `cynac::vk`
 alias also links to `cynnl::vk`. Keep your audio/DSP implementation in the
 consuming module and pass it [NacAcousticParams](doc:parameters).
 
+## Install and find_package {#install}
+
+Install CyNNL 0.3 first, then configure CyNAC against it with
+`-DCYNAC_USE_INSTALLED_CYNNL=ON` (which enables `CYNAC_INSTALL`) and run
+`cmake --install`. The package installs the headers, the libraries, the public
+`cynac.slang` module (`share/cynac/slang`, exposed as `CYNAC_PUBLIC_SLANG_DIR`)
+and `lib/cmake/CyNAC`:
+
+```cmake
+find_package(CyNAC 0.1 REQUIRED)   # finds CyNNL 0.3 as a dependency
+target_link_libraries(your_parameter_module PRIVATE cynac::core)
+if(CYNAC_VULKAN_ENABLED)
+  target_link_libraries(your_parameter_module PRIVATE cynac::vk)
+endif()
+```
+
+Install rules need an installed CyNNL: exported targets cannot reference a CyNNL
+built with `add_subdirectory`.
+
 ## Options {#options}
 
 | Option | Default | Meaning |
@@ -60,6 +80,8 @@ consuming module and pass it [NacAcousticParams](doc:parameters).
 | CYNAC_BUILD_TESTS | ON | Build CPU tests and optional GPU tests |
 | CYNAC_BUILD_BENCHMARKS | ON | Build cynac-bench |
 | CYNAC_BUILD_EXAMPLES | OFF | Build the standalone parameter producer |
+| CYNAC_USE_INSTALLED_CYNNL | OFF | Use `find_package(CyNNL 0.3)` instead of `CYNNL_DIR` |
+| CYNAC_INSTALL | = CYNAC_USE_INSTALLED_CYNNL | Generate install rules and the CyNAC package |
 
 ## Vulkan build {#vulkan-build}
 

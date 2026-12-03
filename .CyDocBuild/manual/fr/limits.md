@@ -52,9 +52,9 @@ encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
 | CyNNL introuvable | Placer le checkout 0.3 à côté de CyNAC ou définir CYNNL_DIR |
 | Compilateur de shaders absent | Définir CYNNL_SLANGC_PATH ou utiliser le téléchargement officiel CyNNL |
 | Configuration/lot invalide | Vérifier bornes finies, capacités positives et spans correspondants |
-| Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille, capacité et propriété SPSC |
+| Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille (ou utiliser le `read` qui renvoie le nombre), capacité et propriété SPSC |
 | Readback non prêt | Interroger la fence de la soumission sur un worker ; ne pas bloquer l’audio |
-| Pool de descripteurs épuisé | Attendre tous les travaux GPU concernés, puis recycler les descripteurs |
+| Arène de descripteurs épuisée | Définir `maxFramesInFlight` et appeler `beginFrame(slot)` une fois la frame de ce slot terminée |
 | Acoustique inattendue | Vérifier unités, AABB, couverture d’apprentissage, poids et fenêtre EDC |
 | Clics de réverbération | Lisser les coefficients DSP et ne pas appeler les API worker dans l’audio |
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "scene_fixture.hpp"
 #include "vk_harness.hpp"
 #include <algorithm>
 #include <array>
@@ -166,6 +167,78 @@ void geometry(VkHarness &h) {
     check(std::fabs(resolveAcousticTargets(gpuRays).transmission[0] - 1) < 1e-6f,
           "GPU coincident visibility");
 }
+// BVH scene on the GPU (parity with the CPU BVH) and the simulator's door/room parameters.
+void scene(VkHarness &h) {
+    using namespace cynac;
+    auto built = NacAcousticScene::build(roomFixture(12));
+    check(built.ok(), "BVH build");
+    auto cpuScene = std::move(built.value());
+    std::array<NacQuery, 4> q{{{{-5, 3, 1.5f}, {5, 3, 1.5f}},
+                               {{-5, 1, 1.5f}, {-2, 1, 1.5f}},
+                               {{-3, -3, 3}, {-3, -3, 3}},
+                               {{4, 3, 1}, {1, -3, 2}}}};
+    TraceConfig tc;
+    tc.paths = 256;
+    tc.maxBounces = 4;
+    const size_t perQuery = tc.paths * (tc.maxBounces + 1);
+    std::vector<NacRaySample> cpuRays(perQuery), gpuRays(perQuery * q.size());
+    std::vector<std::byte> bytes(cpuScene.gpuBytes());
+    check(cpuScene.writeGpu(bytes), "BVH GPU bytes");
+    auto qb = h.buffer(sizeof(q)), sceneBuffer = h.buffer(bytes.size()),
+         out = h.buffer(gpuRays.size() * sizeof(NacRaySample));
+    requireVk(qb.uploadHost(q.data(), sizeof(q)));
+    requireVk(sceneBuffer.uploadHost(bytes.data(), bytes.size()));
+    NacConfig cfg;
+    cfg.maxInferBatchSize = 64;
+    cfg.maxTrainBatchSize = 64;
+    auto gr = vk::VkNacSession::create(*h.ctx, cfg);
+    check(gr.ok(), gr.status().message.c_str());
+    auto gpu = std::move(gr.value());
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordTrace(cmd, qb.slice(), sceneBuffer.slice(), out.slice(), uint32_t(q.size()),
+                                  cpuScene.layout(), tc));
+    });
+    requireVk(out.downloadHost(gpuRays.data(), gpuRays.size() * sizeof(NacRaySample)));
+    float worst = 0;
+    for (size_t i = 0; i < q.size(); ++i) {
+        requireVk(traceAcousticRays(q[i], cpuScene, cpuRays, tc));
+        worst = std::max(
+            worst, difference(resolveAcousticTargets(cpuRays),
+                              resolveAcousticTargets(std::span(gpuRays).subspan(i * perQuery, perQuery))));
+    }
+    std::cout << "BVH trace (" << cpuScene.triangles().size() << " triangles) packed error=" << worst << '\n';
+    check(worst < .001f, "CPU/GPU BVH trace parity");
+    // Moved door and custom left room on the GPU sampler.
+    MultiRoomSimulator sim;
+    sim.doorOpen = 1;
+    sim.doorCenter = {0, -2, 1};
+    sim.left.material = NacMaterialAbsorption::wood();
+    constexpr uint32_t raysPer = 4096;
+    std::array<NacQuery, 2> sq{{{{-5, 3, 1.5f}, {5, 3, 1.5f}}, {{-7, 1, 1.5f}, {-2, 1, 1.5f}}}};
+    auto sqb = h.buffer(sizeof(sq)), rays = h.buffer(uint64_t(raysPer) * sq.size() * sizeof(NacRaySample)),
+         params = h.buffer(sq.size() * 64);
+    requireVk(sqb.uploadHost(sq.data(), sizeof(sq)));
+    h.run([&](VkCommandBuffer cmd) {
+        requireVk(gpu.recordSimulate(cmd, sqb.slice(), rays.slice(), uint32_t(sq.size()), raysPer, sim, 7));
+        requireVk(gpu.recordResolve(cmd, rays.slice(), params.slice(), uint32_t(sq.size()), raysPer));
+    });
+    NacRaySample first;
+    requireVk(rays.downloadHost(&first, sizeof(first)));
+    std::array<NacAcousticParams, 2> resolved;
+    requireVk(params.downloadHost(resolved.data(), sizeof(resolved)));
+    auto expectedDir = normalized(sim.doorCenter - sq[0].listenerPos);
+    check(first.direct == 1 && dot(first.arrivalDir, expectedDir) > .99999f, "GPU moved door direction");
+    for (size_t i = 0; i < sq.size(); ++i) {
+        auto ref = sim.evaluate(sq[i], raysPer);
+        for (size_t b = 0; b < 4; ++b) {
+            check(std::fabs(resolved[i].rt60[b] / ref.rt60[b] - 1) < .1f, "GPU custom room RT60");
+            check(std::fabs(resolved[i].transmission[b] - ref.transmission[b]) < 1e-5f,
+                  "GPU door transmission");
+        }
+    }
+    std::cout << "GPU simulator moved door: RT60 left room " << resolved[1].rt60[0] << " s (CPU "
+              << sim.evaluate(sq[1], raysPer).rt60[0] << " s)\n";
+}
 void dynamic(VkHarness &h) {
     using namespace cynac;
     constexpr uint32_t n = 64, rayCount = 256;
@@ -251,10 +324,12 @@ int main(int argc, char **argv) {
             parity(h, cynac::NacPreset::Desktop);
         if (selected.empty() || selected == "--geometry")
             geometry(h);
+        if (selected.empty() || selected == "--scene")
+            scene(h);
         if (selected.empty() || selected == "--dynamic")
             dynamic(h);
         check(selected.empty() || selected == "--parity" || selected == "--hash" ||
-                  selected == "--geometry" || selected == "--dynamic",
+                  selected == "--geometry" || selected == "--scene" || selected == "--dynamic",
               "Unknown test selection");
         check(h.validationErrors() == 0, "Vulkan validation errors");
         std::cout << "All Vulkan checks passed\n";

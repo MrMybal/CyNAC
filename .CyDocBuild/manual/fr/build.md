@@ -34,8 +34,8 @@ ctest --test-dir build/cpu -C Release --output-on-failure
 
 Lancez `cynac-parameters` depuis le dossier de compilation. Les générateurs
 multi-configuration placent les exécutables dans `Release/` ; sélectionnez
-`--config Release` à la compilation. Les presets `cpu-release` et
-`vk-release` utilisent Ninja.
+`--config Release` à la compilation. Les presets `cpu-release`, `cpu-debug`,
+`vk-release` et `vk-debug` utilisent Ninja et compilent dans `build/<preset>`.
 
 ## Intégrer le module consommateur {#integration}
 
@@ -55,6 +55,25 @@ se lie aussi à `cynnl::vk`. Gardez votre DSP et votre implémentation audio
 dans le module consommateur, auquel vous transmettez
 [NacAcousticParams](doc:parameters).
 
+## Installer et utiliser find_package {#install}
+
+Installez d’abord CyNNL 0.3, puis configurez CyNAC avec
+`-DCYNAC_USE_INSTALLED_CYNNL=ON` (qui active `CYNAC_INSTALL`) et lancez
+`cmake --install`. Le paquet installe les en-têtes, les bibliothèques, le module
+public `cynac.slang` (`share/cynac/slang`, exposé par `CYNAC_PUBLIC_SLANG_DIR`)
+et `lib/cmake/CyNAC` :
+
+```cmake
+find_package(CyNAC 0.1 REQUIRED)   # trouve CyNNL 0.3 comme dépendance
+target_link_libraries(your_parameter_module PRIVATE cynac::core)
+if(CYNAC_VULKAN_ENABLED)
+  target_link_libraries(your_parameter_module PRIVATE cynac::vk)
+endif()
+```
+
+Les règles d’installation exigent un CyNNL installé : les cibles exportées ne
+peuvent pas référencer un CyNNL compilé avec `add_subdirectory`.
+
 ## Options {#options}
 
 | Option | Défaut | Signification |
@@ -64,6 +83,8 @@ dans le module consommateur, auquel vous transmettez
 | CYNAC_BUILD_TESTS | ON | Compiler les tests CPU et les tests GPU optionnels |
 | CYNAC_BUILD_BENCHMARKS | ON | Compiler cynac-bench |
 | CYNAC_BUILD_EXAMPLES | OFF | Compiler le producteur autonome de paramètres |
+| CYNAC_USE_INSTALLED_CYNNL | OFF | Utiliser `find_package(CyNNL 0.3)` au lieu de `CYNNL_DIR` |
+| CYNAC_INSTALL | = CYNAC_USE_INSTALLED_CYNNL | Générer les règles d’installation et le paquet CyNAC |
 
 ## Compilation Vulkan {#vulkan-build}
 

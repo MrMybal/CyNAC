@@ -56,8 +56,10 @@ parameters with a 25 ms coefficient ramp.
 `process(mono, stereo)` accepts exactly two output floats per mono sample.
 It performs four-band occlusion, a light four-channel FDN in each band and
 stereo panning guided by arrival direction. Processing does not resize its
-buffers. `writeWav(path, data, sampleRate, channels)` writes PCM16 mono/stereo
-on a worker.
+buffers. Feedback states are flushed to zero below -300 dBFS, so a long
+silence never leaves the network in slow subnormal floats, and the feedback gains
+follow the smoothed RT60 every 32 samples. `writeWav(path, data, sampleRate,
+channels)` writes little-endian PCM16 mono/stereo on a worker.
 
 The module is a reference implementation. Your application can use the acoustic
 parameters with its existing filters, reverb, spatializer or middleware instead.

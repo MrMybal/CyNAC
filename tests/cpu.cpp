@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "scene_fixture.hpp"
 #include <atomic>
 #include <cynac/core/session.hpp>
 #include <cynac/core/simulator.hpp>
@@ -13,7 +14,9 @@
 #include <limits>
 #include <new>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
+#include <vector>
 #ifdef _MSC_VER
 #include <malloc.h>
 #endif
@@ -159,6 +162,65 @@ void acoustics() {
     check(traceAcousticRays(coincident, wall, traced, tc).ok(), "coincident trace");
     near(resolveAcousticTargets(traced).transmission[0], 1, 1e-6f, "coincident direct visibility");
 }
+float packedDifference(const cynac::NacAcousticParams &a, const cynac::NacAcousticParams &b) {
+    auto x = cynac::packParams(a), y = cynac::packParams(b);
+    float d = 0;
+    for (size_t k = 0; k < 16; ++k)
+        d = std::max(d, std::fabs(x[k] - y[k]));
+    return d;
+}
+void bvh() {
+    using namespace cynac;
+    // Moved door and custom rooms: the analytic sampler follows the simulator's parameters.
+    MultiRoomSimulator sim;
+    sim.doorOpen = 1;
+    sim.doorCenter = {0, -2, 1};
+    sim.left.material = NacMaterialAbsorption::wood();
+    NacQuery across{{-5, 3, 1.5f}, {5, 3, 1.5f}}, leftRoom{{-7, 1, 1.5f}, {-2, 1, 1.5f}};
+    auto moved = sim.evaluate(across, 10000);
+    check(dot(normalized(moved.portalDir), normalized(sim.doorCenter - across.listenerPos)) > .999f,
+          "moved door portal direction");
+    near(sim.leftRt60()[0], sabineRt60(600, 460, NacMaterialAbsorption::wood())[0], 1e-6f, "room RT60");
+    auto wood = sim.evaluate(leftRoom, 10000);
+    check(std::fabs(wood.rt60[0] / sim.leftRt60()[0] - 1) < .1f, "custom room RT60");
+    // BVH vs brute force: identical nearest hits, so identical rays.
+    auto mesh = roomFixture(12);
+    auto built = NacAcousticScene::build(mesh);
+    check(built.ok(), "BVH build");
+    auto scene = std::move(built.value());
+    check(scene.triangles().size() == mesh.size() && scene.nodes().size() < 2 * mesh.size(), "BVH size");
+    for (auto &n : scene.nodes())
+        check(n.count > 0 ? n.leftOrFirst + n.count <= mesh.size() : n.leftOrFirst + 1 < scene.nodes().size(),
+              "BVH node range");
+    std::vector<std::byte> bytes(scene.gpuBytes());
+    check(scene.writeGpu(bytes) && bytes.size() == mesh.size() * 68 + scene.nodes().size() * 32 &&
+              !scene.writeGpu(std::span(bytes).first(bytes.size() - 1)),
+          "BVH GPU layout");
+    std::array<NacTriangle, 1> bad{};
+    bad[0].b.x = NAN;
+    check(!NacAcousticScene::build(bad).ok(), "non-finite BVH vertex accepted");
+    TraceConfig tc;
+    tc.paths = 256;
+    tc.maxBounces = 4;
+    std::vector<NacRaySample> brute(tc.paths * (tc.maxBounces + 1)), fast(brute.size());
+    double bruteUs = 0, fastUs = 0;
+    // Queries inside the 12 x 8 x 4 m fixture.
+    for (NacQuery q : {across, NacQuery{{-5, 1, 1.5f}, {-2, 1, 1.5f}}, NacQuery{{-3, -3, 3}, {-3, -3, 3}},
+                       NacQuery{{4, 3, 1}, {1, -3, 2}}}) {
+        auto t0 = std::chrono::steady_clock::now();
+        check(traceAcousticRays(q, mesh, brute, tc).ok(), "brute trace");
+        auto t1 = std::chrono::steady_clock::now();
+        check(traceAcousticRays(q, scene, fast, tc).ok(), "BVH trace");
+        auto t2 = std::chrono::steady_clock::now();
+        bruteUs += std::chrono::duration<double, std::micro>(t1 - t0).count();
+        fastUs += std::chrono::duration<double, std::micro>(t2 - t1).count();
+        auto a = resolveAcousticTargets(brute), b = resolveAcousticTargets(fast);
+        check(packedDifference(a, b) < 1e-6f, "BVH/brute-force trace parity");
+        check(a.wetDb[0] > -70, "closed room collected no reflections");
+    }
+    std::cout << "trace " << mesh.size() << " triangles: brute force " << bruteUs / 4000 << " ms, BVH "
+              << fastUs / 4000 << " ms\n";
+}
 void mailbox() {
     using namespace cynac;
     LockFreeAcousticReader reader(64);
@@ -204,6 +266,19 @@ void mailbox() {
     check(!bad && successes > 0, "torn concurrent snapshot");
     std::array<NacAcousticParams, 65> tooMany;
     check(!reader.publish(tooMany, 1), "oversize publish");
+    // The number of sources changes: the strict read fails, the counting read reports it.
+    LockFreeAcousticReader resized(64);
+    std::array<NacAcousticParams, 64> buffer{};
+    uint32_t count = 99;
+    check(!resized.read(buffer, gen, count) && count == 99, "unpublished counting read");
+    std::array<NacAcousticParams, 40> fewer{};
+    fewer[39].transmission[0] = .25f;
+    check(resized.publish(fewer, 11), "resized publish");
+    check(!resized.read(buffer, gen), "strict read accepted a different count");
+    std::array<NacAcousticParams, 8> small{};
+    check(!resized.read(small, gen, count) && count == 40, "short buffer did not report the count");
+    check(resized.read(buffer, gen, count) && count == 40 && gen == 11 && buffer[39].transmission[0] == .25f,
+          "counting read");
 }
 void neural() {
     using namespace cynac;
@@ -328,19 +403,55 @@ void dsp() {
     auto file = std::filesystem::temp_directory_path() / "cynac-test.wav";
     check(writeWav(file, y).ok(), "WAV export");
     check(std::filesystem::file_size(file) == 44 + y.size() * 2, "WAV size");
+    {
+        std::ifstream wav(file, std::ios::binary);
+        std::array<char, 46> head{};
+        wav.read(head.data(), head.size());
+        auto le16 = [&](size_t i) { return uint16_t(uint8_t(head[i]) | uint8_t(head[i + 1]) << 8); };
+        check(std::string_view(head.data(), 4) == "RIFF" &&
+                  std::string_view(head.data() + 8, 8) == "WAVEfmt " &&
+                  std::string_view(head.data() + 36, 4) == "data" && le16(22) == 2 &&
+                  int16_t(le16(44)) == int16_t(std::lround(std::clamp(y[0], -1.f, 1.f) * 32767)),
+              "WAV header/sample layout");
+    }
     std::filesystem::remove(file);
+    // Impulse then silence: the feedback network must decay to exact zero, never to subnormals.
+    ReferenceDsp tail;
+    NacAcousticParams wetRoom;
+    wetRoom.rt60 = {.5f, .5f, .5f, .5f};
+    wetRoom.wetDb = {0, 0, 0, 0};
+    tail.setTarget(wetRoom);
+    std::vector<float> mono(48000 * 5), stereo(mono.size() * 2);
+    mono[0] = 1;
+    check(tail.process(mono, stereo), "DSP tail");
+    bool subnormal = false;
+    for (float f : stereo)
+        subnormal = subnormal || std::fpclassify(f) == FP_SUBNORMAL;
+    check(!subnormal && stereo[100] != 0 && stereo.back() == 0 && stereo[stereo.size() - 2] == 0,
+          "DSP subnormal tail");
 }
 #endif
 } // namespace
-int main() {
+int main(int argc, char **argv) {
     try {
-        acoustics();
-        mailbox();
-        neural();
-        dynamic();
+        // Optional single test (sanitizer jobs): --acoustics, --bvh, --mailbox, --neural, --dynamic, --dsp.
+        const std::string_view only = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
+        bool matched = only.empty();
+        auto run = [&](std::string_view name, void (*test)()) {
+            if (only.empty() || only == name) {
+                matched = true;
+                test();
+            }
+        };
+        run("--acoustics", acoustics);
+        run("--bvh", bvh);
+        run("--mailbox", mailbox);
+        run("--neural", neural);
+        run("--dynamic", dynamic);
 #if CYNAC_ENABLE_DSP
-        dsp();
+        run("--dsp", dsp);
 #endif
+        check(matched, "Unknown test selection");
         std::cout << "All CPU checks passed\n";
         return 0;
     } catch (const std::exception &e) {

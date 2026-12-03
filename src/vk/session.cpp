@@ -25,8 +25,12 @@ struct Push {
     std::array<float, 4> min{}, max{};
     float door = 0;
     uint32_t seed = 42, triangleCount = 0, maxBounces = 0;
+    std::array<float, 3> doorCenter{0, 0, 1.5f};
+    uint32_t nodeCount = 0;
+    std::array<float, 4> leftRt{}, rightRt{};
 };
-static_assert(sizeof(Push) == 64);
+// Matches `struct Push` in shaders/kernels/acoustics.slang (<= 128 bytes, the guaranteed minimum).
+static_assert(sizeof(Push) == 112);
 enum Kernel : size_t { Prepare, Pack, Unpack, Resolve, Simulate, Trace, KernelCount };
 } // namespace
 struct VkNacSession::Impl {
@@ -238,32 +242,53 @@ cynnl::Status VkNacSession::recordResolve(VkCommandBuffer cmd, BufferSlice rays,
 }
 cynnl::Status VkNacSession::recordSimulate(VkCommandBuffer cmd, BufferSlice q, BufferSlice rays, uint32_t n,
                                            uint32_t count, float door, uint32_t seed) {
+    MultiRoomSimulator sim;
+    sim.doorOpen = door;
+    return recordSimulate(cmd, q, rays, n, count, sim, seed);
+}
+cynnl::Status VkNacSession::recordSimulate(VkCommandBuffer cmd, BufferSlice q, BufferSlice rays, uint32_t n,
+                                           uint32_t count, const MultiRoomSimulator &sim, uint32_t seed) {
     if (auto st = require(impl_ != nullptr); !st)
         return st;
     auto &s = *impl_;
     const uint64_t total = uint64_t(n) * count;
+    const Vec3 door = sim.doorCenter;
     if (!cmd || n > s.cfg.maxTrainBatchSize || count == 0 || total > UINT32_MAX ||
-        !enough(q, uint64_t(n) * 24) || !enough(rays, total * 36))
-        return fail("Invalid simulator dimensions");
+        !enough(q, uint64_t(n) * 24) || !enough(rays, total * 36) || !std::isfinite(door.x + door.y + door.z))
+        return fail("Invalid simulator dimensions or door position");
     if (n == 0)
         return {};
     auto p = s.push(n);
     p.rays = count;
-    p.door = std::isfinite(door) ? std::clamp(door, 0.f, 1.f) : 0;
+    p.door = std::isfinite(sim.doorOpen) ? std::clamp(sim.doorOpen, 0.f, 1.f) : 0;
     p.seed = seed;
+    p.doorCenter = {door.x, door.y, door.z};
+    p.leftRt = sim.leftRt60();
+    p.rightRt = sim.rightRt60();
     s.ctx.barrierAllComputeTransfer(cmd);
     return s.dispatch(cmd, Simulate, q, rays, p, (total + 63) / 64);
 }
 cynnl::Status VkNacSession::recordTrace(VkCommandBuffer cmd, BufferSlice q, BufferSlice triangles,
                                         BufferSlice rays, uint32_t n, uint32_t triangleCount,
                                         TraceConfig cfg) {
+    // Unsorted triangle list: brute force, bounded to keep one dispatch well under a TDR.
+    if (triangleCount > 65536)
+        return fail("Brute-force trace is limited to 65536 triangles: use a NacAcousticScene (BVH)");
+    return recordTrace(cmd, q, triangles, rays, n, NacSceneLayout{triangleCount, 0}, cfg);
+}
+cynnl::Status VkNacSession::recordTrace(VkCommandBuffer cmd, BufferSlice q, BufferSlice scene,
+                                        BufferSlice rays, uint32_t n, NacSceneLayout layout,
+                                        TraceConfig cfg) {
     if (auto st = require(impl_ != nullptr); !st)
         return st;
     auto &s = *impl_;
     const uint64_t total = uint64_t(n) * cfg.paths;
+    const uint64_t sceneBytes = uint64_t(layout.triangleCount) * sizeof(NacTriangle) +
+                                uint64_t(layout.nodeCount) * sizeof(NacBvhNode);
     if (!cmd || n > s.cfg.maxTrainBatchSize || cfg.paths == 0 || cfg.paths > 2048 || cfg.maxBounces > 16 ||
-        triangleCount == 0 || triangleCount > 65536 || total * (cfg.maxBounces + 1) > UINT32_MAX ||
-        !enough(q, uint64_t(n) * 24) || !enough(triangles, uint64_t(triangleCount) * 68) ||
+        layout.triangleCount == 0 || layout.triangleCount > NacAcousticScene::kMaxTriangles ||
+        layout.nodeCount > 2 * layout.triangleCount || total * (cfg.maxBounces + 1) > UINT32_MAX ||
+        !enough(q, uint64_t(n) * 24) || !enough(scene, sceneBytes) ||
         !enough(rays, total * (cfg.maxBounces + 1) * 36))
         return fail("Invalid geometric ray trace dimensions");
     if (n == 0)
@@ -271,10 +296,11 @@ cynnl::Status VkNacSession::recordTrace(VkCommandBuffer cmd, BufferSlice q, Buff
     auto p = s.push(n);
     p.rays = cfg.paths;
     p.seed = cfg.seed;
-    p.triangleCount = triangleCount;
+    p.triangleCount = layout.triangleCount;
+    p.nodeCount = layout.nodeCount;
     p.maxBounces = cfg.maxBounces;
     s.ctx.barrierAllComputeTransfer(cmd);
-    return s.dispatch(cmd, Trace, q, rays, p, (total + 63) / 64, triangles);
+    return s.dispatch(cmd, Trace, q, rays, p, (total + 63) / 64, scene);
 }
 cynnl::Status VkNacSession::recordEmaReadback(VkCommandBuffer cmd) {
     if (auto st = require(impl_ != nullptr); !st)
@@ -303,7 +329,8 @@ cynnl::Status VkNacSession::consumeEmaReadback(VkFence completion, CpuNacSession
     if (auto st = s.staging.downloadHost(s.readback.data(), s.readback.size()); !st)
         return st;
     // checkCompatible + syncDerivedWeights are done by CyNNL.
-    if (auto st = s.net.applyWeightsReadback(s.readback.data(), s.readback.size(), cpu.network(), s.emaSet); !st)
+    if (auto st = s.net.applyWeightsReadback(s.readback.data(), s.readback.size(), cpu.network(), s.emaSet);
+        !st)
         return st;
     s.pending = false;
     return {};

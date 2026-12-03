@@ -42,8 +42,9 @@ and DSP graph.
   Slang query/resolve passes and asynchronous EMA weight readback.
 - **Audio parameter reader:** SPSC double buffering and bounded reads without
   allocations, mutexes or reference-counted destruction.
-- **Acoustic inputs:** four frequency bands, EDC/RT60 resolution, a small diffuse
-  triangle tracer and an analytical two-room/sliding-door simulator.
+- **Acoustic inputs:** four frequency bands, EDC/RT60 resolution, a diffuse
+  triangle tracer with a BVH (CPU and GPU) and an analytical two-room/sliding-door
+  simulator.
 - **Examples:** parameter producer, latency benchmark, optional reference DSP,
   WAV comparisons and a PPM acoustic field.
 

@@ -57,6 +57,7 @@ la session simultanément.
 | NacAcousticParams | 64 | Sortie physique de 16 floats, pas les valeurs neuronales encodées |
 | NacRaySample | 36 | Énergie×4, XYZ arrivée, délai float, direct uint32 |
 | NacTriangle | 68 | Trois sommets XYZ, absorption×4, transmission×4 |
+| NacBvhNode | 32 | Min XYZ, premier/gauche uint32, max XYZ, nombre de triangles uint32 |
 
 Les slices demandent l’usage storage-buffer, une plage suffisante et l’alignement
 d’offset storage du périphérique. Utilisez des régions entrée/sortie distinctes.
@@ -65,10 +66,19 @@ insèrent leurs dépendances compute internes. Les écritures host/transfer/grap
 externes, transferts de propriété entre queues et visibilité CPU des sorties
 restent à la charge de votre moteur.
 
-`recordResolve()` lit des rayons consécutifs par requête. Pour
+`recordResolve()` lit des rayons consécutifs par requête ; il exécute un
+groupe de 64 threads par requête et conserve l’ordre de sommation du CPU. Pour
 `recordTrace()`, le nombre de sorties par requête vaut
 `paths*(maxBounces+1)`. Passez cette valeur dans `raysPerQuery` lors de la
 résolution des trajets géométriques.
+
+Pour une scène avec BVH, envoyez `NacAcousticScene::writeGpu()` (triangles
+dans l’ordre du BVH, puis les nœuds) dans un seul storage buffer et passez
+`scene.layout()` à `recordTrace()`. Le parcours GPU est celui du CPU : les
+résultats correspondent à `traceAcousticRays(query, scene, ...)` aux
+tolérances flottantes près. La surcharge qui prend un nombre de triangles
+utilise la boucle exhaustive et reste limitée à 65536 triangles, car un long
+dispatch peut déclencher un délai d’expiration du pilote (TDR).
 
 ## Transférer EMA au worker CPU {#ema}
 

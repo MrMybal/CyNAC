@@ -16,12 +16,11 @@ void MultiRoomSimulator::sample(const NacQuery &q, std::span<NacRaySample> rays,
                         : length(q.sourcePos - q.listenerPos);
     float delay = std::clamp(path / 343 * 1000, 0.f, 250.f);
     Bands trans{1, 1, 1, 1}, rt{};
-    auto concrete = sabineRt60(600, 460, NacMaterialAbsorption::concrete());
-    auto carpet = sabineRt60(180, 204, NacMaterialAbsorption::carpet());
+    const Bands leftRt = leftRt60(), rightRt = rightRt60();
     for (size_t b = 0; b < 4; ++b) {
         constexpr Bands wall{.16f, .06f, .015f, .003f};
         trans[b] = across ? wall[b] + opening * (.8f - wall[b]) : 1;
-        rt[b] = across ? .5f * (concrete[b] + carpet[b]) : (q.sourcePos.x < 0 ? concrete[b] : carpet[b]);
+        rt[b] = across ? .5f * (leftRt[b] + rightRt[b]) : (q.sourcePos.x < 0 ? leftRt[b] : rightRt[b]);
     }
     const size_t directCount = std::max(size_t(1), rays.size() / 4), reflected = rays.size() - directCount;
     for (size_t i = 0; i < rays.size(); ++i) {

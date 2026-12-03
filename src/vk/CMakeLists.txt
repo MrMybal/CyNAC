@@ -1,6 +1,7 @@
 add_library(cynac_vk STATIC session.cpp)
 add_library(cynac::vk ALIAS cynac_vk)
 target_link_libraries(cynac_vk PUBLIC cynac::core cynnl::vk)
+set_target_properties(cynac_vk PROPERTIES EXPORT_NAME vk DEBUG_POSTFIX d)
 # CyNNL 0.3 Slang helper: compiles each entry point, tracks imported modules (CyNNL's public
 # Slang directory is always on the include path) and embeds the SPIR-V in a C++ header.
 foreach(entry PrepareAcousticQueries PackAcousticParams UnpackAcousticParams ResolveAcousticTargets SimulateMultiRoom TraceAcousticRays)

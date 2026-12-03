@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+#include <cynac/core/trace.hpp>
+#include <vector>
+// Closed 12 x 8 x 4 m box split by a transmissive wall at x = 0. Every face is subdivided into
+// k x k quads (7 * k * k * 2 triangles) so that the BVH has real work to do.
+inline std::vector<cynac::NacTriangle> roomFixture(uint32_t k) {
+    using namespace cynac;
+    std::vector<NacTriangle> tris;
+    const float step = 1.f / float(k);
+    auto face = [&](Vec3 o, Vec3 u, Vec3 v, NacMaterialAbsorption m, Bands transmission) {
+        for (uint32_t i = 0; i < k; ++i)
+            for (uint32_t j = 0; j < k; ++j) {
+                Vec3 a = o + u * (float(i) * step) + v * (float(j) * step), b = a + u * step,
+                     c = b + v * step, d = a + v * step;
+                tris.push_back({a, b, c, m, transmission});
+                tris.push_back({a, c, d, m, transmission});
+            }
+    };
+    const Bands opaque{};
+    face({-6, -4, 0}, {12, 0, 0}, {0, 8, 0}, NacMaterialAbsorption::carpet(), opaque);
+    face({-6, -4, 4}, {12, 0, 0}, {0, 8, 0}, NacMaterialAbsorption::concrete(), opaque);
+    face({-6, -4, 0}, {12, 0, 0}, {0, 0, 4}, NacMaterialAbsorption::concrete(), opaque);
+    face({-6, 4, 0}, {12, 0, 0}, {0, 0, 4}, NacMaterialAbsorption::glass(), opaque);
+    face({-6, -4, 0}, {0, 8, 0}, {0, 0, 4}, NacMaterialAbsorption::concrete(), opaque);
+    face({6, -4, 0}, {0, 8, 0}, {0, 0, 4}, NacMaterialAbsorption::concrete(), opaque);
+    face({0, -4, 0}, {0, 8, 0}, {0, 0, 4}, NacMaterialAbsorption::wood(), {.2f, .1f, .02f, .005f});
+    return tris;
+}
