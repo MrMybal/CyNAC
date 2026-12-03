@@ -2,7 +2,7 @@
 
 [English](VERSION.md)
 
-Cette préversion en sources fournit une bibliothèque C++20 de paramètres acoustiques et un adaptateur Vulkan 1.3+ optionnel fondés sur CyNNL v0.2 inchangé. Le lecteur documentaire est CyDoc **0.2.0**, indépendamment de la version de CyNAC. Aucun téléchargement d’application CyNAC précompilée n’est proposé.
+Cette préversion en sources fournit une bibliothèque C++20 de paramètres acoustiques et un adaptateur Vulkan 1.3+ optionnel fondés sur CyNNL 0.3 inchangé. Le lecteur documentaire est CyDoc **0.2.0**, indépendamment de la version de CyNAC. Aucun téléchargement d’application CyNAC précompilée n’est proposé.
 
 ## Disponible
 
@@ -14,7 +14,8 @@ Cette préversion en sources fournit une bibliothèque C++20 de paramètres acou
 
 ## Limites connues
 
-- L’inférence neuronale CPU alloue encore dans CyNNL. Le lecteur audio lit des paramètres préparés ; il n’évalue pas de nouvelles positions depuis un snapshot de poids.
+- L’inférence du worker n’alloue plus (CyNNL 0.3 `CpuInferWorkspace`), mais elle utilise le pool de threads de CyNNL et lit des poids que l’entraînement modifie. Le lecteur audio lit des paramètres préparés ; il n’évalue pas de nouvelles positions depuis un snapshot de poids.
+- Le premier `VkNacSession::create` sur un périphérique peut passer plusieurs minutes à compiler les pipelines CyNNL dans le pilote ; les lancements suivants utilisent son cache. Passez un `ExternalVkContext::pipelineCache` pour sortir ce coût de votre démarrage.
 - Le traceur de référence utilise l’acoustique géométrique diffuse sans BVH ni solveur général de diffraction ondulatoire/par portails. Les deux pièces restent une approximation analytique.
 - EMA ne remplace pas le lissage des coefficients dans le module DSP consommateur.
 - Les sorties neuronales GPU utilisent des arrondis FP16 et des tolérances. L’API ne promet ni égalité bit à bit CPU/GPU ni délai garanti sur tout processeur.

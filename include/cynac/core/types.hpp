@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cynnl/core/config.hpp>
+#include <cynnl/version.hpp>
 #include <span>
+
+static_assert(CYNNL_VERSION >= 300 && CYNNL_VERSION < 400, "CyNAC requires CyNNL 0.3.x");
 
 namespace cynac {
 inline constexpr std::array<float, 4> bandHz{125, 500, 2000, 8000};

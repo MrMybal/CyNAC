@@ -18,14 +18,15 @@
 
 Une bibliothèque indépendante du moteur qui apprend un champ acoustique 3D
 compact et fournit des paramètres à votre module audio ou de spatialisation.
-CyNAC utilise **CyNNL v0.2** pour les encodages, l’inférence neuronale, Adam et
+CyNAC utilise **CyNNL 0.3** pour les encodages, l’inférence neuronale, Adam et
 EMA. Ces composants ne sont ni recopiés ni modifiés.
 
 > **EN DÉVELOPPEMENT · 0.1.0**
 >
-> La chaîne de paramètres CPU/Vulkan est disponible. L’inférence neuronale sur
-> le thread audio **alloue encore** avec l’API CyNNL fournie. Le lecteur sans
-> verrou consomme des paramètres préparés sur un worker. Voir les [notes de
+> La chaîne de paramètres CPU/Vulkan est disponible. L’inférence du worker
+> n’alloue plus depuis CyNNL 0.3, mais les requêtes neuronales restent **hors du
+> thread audio**. Le lecteur sans verrou consomme des paramètres préparés sur un
+> worker. Voir les [notes de
 > version et limites connues](VERSION.fr.md).
 
 ## Intégrer CyNAC dans votre moteur
@@ -58,7 +59,7 @@ HTML du manuel.
 ## Installation
 
 CyNAC est distribuée en sources. Le cœur CPU demande un compilateur C++20 et
-CMake 3.22+. Node.js n’est nécessaire ni pour compiler/utiliser la bibliothèque,
+CMake 3.23+. Node.js n’est nécessaire ni pour compiler/utiliser la bibliothèque,
 ni pour lire le manuel exporté. Vulkan et Slang sont optionnels.
 
 ### Récupérer les sources
@@ -67,7 +68,7 @@ L’accès aux dépôts sources est nécessaire. Placez CyNNL à côté de CyNAC
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout e88089a84128bd4e9cea745d92d8e41def14fdcd
+git -C CyNNL checkout 48208809c274b5b555663325e891bd58ecf72580
 git clone https://github.com/MrMybal/CyNAC.git
 cd CyNAC
 ```
@@ -129,7 +130,7 @@ leurs conditions d’origine. CyNAC n’utilise aucun runtime Python, CUDA ou Py
 
 | Bibliothèque · sources | Licence · texte | Utilisation / périmètre |
 | --- | --- | --- |
-| [CyNNL v0.2](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/e88089a84128bd4e9cea745d92d8e41def14fdcd/LICENSE) | Cœur requis ; backend Vulkan optionnel, encodages, MLP, Adam et EMA. |
+| [CyNNL 0.3](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/48208809c274b5b555663325e891bd58ecf72580/LICENSE) | Cœur requis ; backend Vulkan optionnel, encodages, MLP, Adam et EMA. |
 | [volk](https://github.com/zeux/volk) | [MIT](https://github.com/zeux/volk/blob/vulkan-sdk-1.4.309.0/LICENSE.md) | Chargeur Vulkan via la cible optionnelle de CyNNL. |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | [MIT / Apache-2.0](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.309/LICENSE.md) | En-têtes pour la compilation Vulkan optionnelle. |
 | [Slang](https://github.com/shader-slang/slang) | [MIT](https://github.com/shader-slang/slang/blob/v2026.23/LICENSE) | Compilateur de shaders à la génération ; conserver ses notices tierces. |

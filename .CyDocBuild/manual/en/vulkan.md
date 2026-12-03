@@ -20,9 +20,11 @@ alive longer than the session, and complete every referencing submission before
 destruction. Use one recording thread per session and serialize its submissions:
 inference and training share scratch buffers.
 
-Follow CyNNL's enabled-feature/extension requirements. Its capability discovery
-queries physical support; it cannot recover which features you enabled when
-creating the device. CyNAC selects CyNNL's portable GPU FP16 backend and enables
+Enable what `cynnl::vk::queryDeviceRequirements()` reports when you create the
+device, and pass the feature chain and extension names you really enabled to
+`ExternalVkContext::enabledFeatureChain` / `enabledExtensionNames`: CyNNL then
+disables the backends you did not enable. `VK_KHR_push_descriptor` removes all
+descriptor management. CyNAC selects CyNNL's portable GPU FP16 backend and enables
 fused encoding+MLP inference with separate maximum infer/train batch sizes.
 
 ## Record work {#record}
@@ -33,7 +35,13 @@ fused encoding+MLP inference with separate maximum infer/train batch sizes.
 3. For learning, record `recordSimulate()` or `recordTrace()`, then
    `recordResolve()` and `recordTrain()`.
 4. Record `recordInfer()` to write physical `NacAcousticParams` entries.
-5. Submit and synchronize through your engine. Check every returned Status.
+5. Submit and synchronize through your engine. Check every returned Status:
+   an invalid call records nothing.
+
+Every record call starts with an entry barrier from all prior writes, as in CyNNL
+0.3, so consecutive CyNAC/CyNNL calls need no barrier between them. Add your own
+barrier before a later pass of yours (transfer, host readback, graphics) reads
+the outputs.
 
 The context, bounds, preset and training/EMA configuration must agree with the
 CPU model you upload. A session must not be used concurrently by multiple
@@ -60,22 +68,25 @@ Pass that value as `raysPerQuery` when resolving geometric paths.
 
 ## Transfer EMA to the CPU worker {#ema}
 
-Record `recordEmaReadback(cmd)` after training. It copies FP32 MLP/encoding EMA
-weights through CyNNL v0.2's read-only BufferSlice accessors into one staging slot.
-It does not submit or wait. Submit the command buffer with a caller-owned fence.
+Record `recordEmaReadback(cmd)` after training. It records CyNNL's
+`recordWeightsReadback` (EMA weights, or master weights when EMA is disabled) into
+one staging slot, followed by a barrier to the host. It does not submit or wait. Submit the command buffer with a caller-owned fence.
 
 Once **that submission's fence** signals, call
 `consumeEmaReadback(fence, cpuSession)` on a worker. An unsignaled fence returns
-an error immediately. Do not reset the fence before consumption. The CPU session
+`StatusCode::OutOfRange` immediately; a lost device returns
+`StatusCode::DeviceError`. Do not reset the fence before consumption. The CPU session
 can then infer and [publish acoustic parameters](doc:realtime#handoff).
 
 Only inference weights are imported. CPU master weights and optimizer history
 are not synchronized for continuing CPU training. Do not mistake this operation
 for a complete training-state transfer.
 
-## Recycle descriptors {#descriptors}
+## Frames in flight {#descriptors}
 
-The acoustic descriptor pool supports 4096 pass recordings. Call
-`recycleDescriptors(signaledFence)` only after **all** command buffers using
-those descriptor sets have completed. Follow CyNNL's own descriptor lifetime
-requirements too. A signaled unrelated fence does not establish completion.
+With `VK_KHR_push_descriptor` enabled, nothing needs recycling. Otherwise CyNAC and
+CyNNL use per-frame descriptor arenas. Pass
+`VkNacSessionOptions{.maxFramesInFlight = N}` to `create()` and call
+`beginFrame(slot)` once per frame, after the frame that last used `slot` has
+completed. With the default `0`, sets are recycled implicitly: safe only while
+fewer than about 12,000 acoustic passes are in flight.

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 import cynac;
+// cynnlLinearGroupIndex/cynnlLinearThreadIndex: dispatches are folded by ComputeKernel::dispatchLinear.
+import cynnl_common;
 [[vk::binding(0, 0)]] ByteAddressBuffer inputData;
 [[vk::binding(1, 0)]] RWByteAddressBuffer outputData;
 [[vk::binding(2, 0)]] ByteAddressBuffer sceneData;
@@ -12,8 +14,8 @@ struct Push {
     float4 maxBounds;
     float doorOpen;
     uint seed;
-    uint pad0;
-    uint pad1;
+    uint triangleCount;
+    uint maxBounces;
 };
 [[vk::push_constant]] ConstantBuffer<Push> pc;
 float loadFloat(uint index) {
@@ -22,8 +24,8 @@ float loadFloat(uint index) {
 void storeFloat(uint index, float x) {
     outputData.Store(index * 4, asuint(x));
 }
-[numthreads(64, 1, 1)] void PrepareAcousticQueries(uint3 id : SV_DispatchThreadID) {
-    uint i = id.x;
+[numthreads(64, 1, 1)] void PrepareAcousticQueries(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint i = cynnlLinearThreadIndex(gid, tid, 64);
     if (i >= pc.count)
         return;
     float3 s = float3(loadFloat(i * 6), loadFloat(i * 6 + 1), loadFloat(i * 6 + 2));
@@ -39,8 +41,8 @@ void storeFloat(uint index, float x) {
     storeFloat(i * 10 + 6, nacBound(length(l - s) / length(ext), 0, 1));
 }
 [numthreads(64, 1, 1)]
-void PackAcousticParams(uint3 id : SV_DispatchThreadID) {
-    uint i = id.x;
+void PackAcousticParams(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint i = cynnlLinearThreadIndex(gid, tid, 64);
     if (i >= pc.count)
         return;
     float3 d = float3(loadFloat(i * 16 + 12), loadFloat(i * 16 + 13), loadFloat(i * 16 + 14));
@@ -53,8 +55,8 @@ void PackAcousticParams(uint3 id : SV_DispatchThreadID) {
     for (uint k = 0; k < 16; ++k)
         storeFloat(i * 16 + k, nacPack(k >= 12 && k < 15 ? d[k - 12] : loadFloat(i * 16 + k), k));
 }
-[numthreads(64, 1, 1)] void UnpackAcousticParams(uint3 id : SV_DispatchThreadID) {
-    uint i = id.x;
+[numthreads(64, 1, 1)] void UnpackAcousticParams(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint i = cynnlLinearThreadIndex(gid, tid, 64);
     if (i >= pc.count)
         return;
     float3 d = 0;
@@ -71,9 +73,9 @@ void PackAcousticParams(uint3 id : SV_DispatchThreadID) {
     for (uint k = 0; k < 3; ++k)
         storeFloat(i * 16 + 12 + k, d[k]);
 }
-    // Serial per query, fixed local workspace, identical summation order to CPU.
-    [numthreads(1, 1, 1)] void ResolveAcousticTargets(uint3 id : SV_DispatchThreadID) {
-    uint q = id.x;
+// Serial per query, fixed local workspace, identical summation order to CPU.
+[numthreads(1, 1, 1)] void ResolveAcousticTargets(uint3 gid : SV_GroupID) {
+    uint q = cynnlLinearGroupIndex(gid);
     if (q >= pc.count)
         return;
     float4 histogram[128];
@@ -151,8 +153,8 @@ uint randomStep(inout uint x) {
 float uniform(inout uint x) {
     return float(randomStep(x) >> 8) * (1.0 / 16777216.0);
 }
-[numthreads(64, 1, 1)] void SimulateMultiRoom(uint3 id : SV_DispatchThreadID) {
-    uint index = id.x;
+[numthreads(64, 1, 1)] void SimulateMultiRoom(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint index = cynnlLinearThreadIndex(gid, tid, 64);
     if (index >= pc.count * pc.raysPerQuery)
         return;
     uint q = index / pc.raysPerQuery, r = index % pc.raysPerQuery, state = pc.seed + index * 747796405u + 1u;
@@ -192,7 +194,8 @@ float uniform(inout uint x) {
         storeFloat(base + 4 + b, dir[b]);
     storeFloat(base + 7, delay);
     outputData.Store((base + 8) * 4, direct ? 1u : 0u);
-} float3 sceneVertex(uint tri, uint vertex) {
+}
+float3 sceneVertex(uint tri, uint vertex) {
     uint base = (tri * 17 + vertex * 3) * 4;
     return asfloat(sceneData.Load3(base));
 }
@@ -204,9 +207,9 @@ struct Hit {
 Hit intersectMesh(float3 origin, float3 direction, float maxT) {
     Hit hit;
     hit.t = maxT;
-    hit.index = pc.pad0;
+    hit.index = pc.triangleCount;
     hit.normal = 0;
-    for (uint i = 0; i < pc.pad0; ++i) {
+    for (uint i = 0; i < pc.triangleCount; ++i) {
         float3 a = sceneVertex(i, 0), e1 = sceneVertex(i, 1) - a, e2 = sceneVertex(i, 2) - a,
                p = cross(direction, e2);
         float det = dot(e1, p);
@@ -238,7 +241,7 @@ float4 meshVisibility(float3 from, float3 to) {
     float remain = length(to - from);
     for (uint layer = 0; layer < 64 && remain > .002; ++layer) {
         Hit h = intersectMesh(from, dir, remain - .001);
-        if (h.index == pc.pad0)
+        if (h.index == pc.triangleCount)
             return result;
         for (uint b = 0; b < 4; ++b)
             result[b] *= nacBound(asfloat(sceneData.Load((h.index * 17 + 13 + b) * 4)), 0, 1);
@@ -253,11 +256,11 @@ float3 sphereDirection(inout uint state) {
     float r = sqrt(max(0.0, 1 - z * z));
     return float3(r * cos(theta), r * sin(theta), z);
 }
-[numthreads(64, 1, 1)] void TraceAcousticRays(uint3 id : SV_DispatchThreadID) {
-    uint index = id.x;
+[numthreads(64, 1, 1)] void TraceAcousticRays(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint index = cynnlLinearThreadIndex(gid, tid, 64);
     if (index >= pc.count * pc.raysPerQuery)
         return;
-    uint q = index / pc.raysPerQuery, path = index % pc.raysPerQuery, bounces = pc.pad1, stride = bounces + 1;
+    uint q = index / pc.raysPerQuery, path = index % pc.raysPerQuery, bounces = pc.maxBounces, stride = bounces + 1;
     float3 source = float3(loadFloat(q * 6), loadFloat(q * 6 + 1), loadFloat(q * 6 + 2)),
            listener = float3(loadFloat(q * 6 + 3), loadFloat(q * 6 + 4), loadFloat(q * 6 + 5));
     for (uint bounce = 0; bounce < stride; ++bounce)
@@ -282,7 +285,7 @@ float3 sphereDirection(inout uint state) {
     float4 energy = 1;
     for (uint bounce = 0; bounce < bounces; ++bounce) {
         Hit h = intersectMesh(origin, dir, 100000);
-        if (h.index == pc.pad0)
+        if (h.index == pc.triangleCount)
             break;
         float3 point = origin + dir * h.t;
         distance += h.t;

@@ -66,7 +66,7 @@ chemin de lecture appartient au callback audio. Voir le [contrat complet](doc:re
 
 ## Membres Vulkan {#vk-api}
 
-`VkNacSession::create(context, config)` renvoie un Result. La session est
+`VkNacSession::create(context, config, options = {})` renvoie un Result. La session est
 déplaçable et non copiable. Ses méthodes d’enregistrement renvoient Status :
 
 | Méthode | Entrées / résultat |
@@ -79,7 +79,7 @@ déplaçable et non copiable. Ses méthodes d’enregistrement renvoient Status 
 | recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Générateur géométrique diffus |
 | recordEmaReadback(cmd) | Enregistrer une copie de staging asynchrone |
 | consumeEmaReadback(fence, cpu) | Importer les poids d’inférence terminés |
-| recycleDescriptors(fence) | Récupérer les sets acoustiques achevés |
+| beginFrame(slot) | Cadencement des frames si `maxFramesInFlight > 0` |
 
 Les buffers utilisent `cynnl::vk::BufferSlice` ; `network()` expose le
 VkNetwork CyNNL sous-jacent. Lisez les [règles de synchronisation et de durée de

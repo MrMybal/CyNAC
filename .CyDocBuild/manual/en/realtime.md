@@ -53,9 +53,9 @@ that batch with the source identities/positions known to your engine.
 ## Scope of the guarantee {#guarantee}
 
 This is a prepared-parameter mailbox, not neural inference for new positions.
-CyNNL v0.2 allocates temporary vectors in its CPU inference/CompositeEncoding
-API, even after warming a session. An allocation-free neural audio query would
-need a caller-owned-workspace API in CyNNL; it is not provided here.
+Worker inference (`infer()`/`publish()`) is allocation-free since CyNNL 0.3, but it
+uses CyNNL's worker thread pool and reads weights that training mutates: keep it
+off the audio thread.
 
 The copy has bounded work proportional to the source count, but an operating
 system or processor can still interrupt the callback. Measure your own end-to-end

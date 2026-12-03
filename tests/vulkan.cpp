@@ -104,7 +104,6 @@ void parity(VkHarness &h, cynac::NacPreset preset = cynac::NacPreset::Lite) {
     requireVk(cpu.publish(queries, reader, 7));
     uint64_t gen = 0;
     check(reader.read(pred, gen) && gen == 7, "EMA CPU reader publication");
-    requireVk(gpu.recycleDescriptors(h.fence));
 }
 void geometry(VkHarness &h) {
     using namespace cynac;
@@ -177,7 +176,10 @@ void dynamic(VkHarness &h) {
     auto cr = CpuNacSession::create(cfg);
     check(cr.ok(), "dynamic CPU create");
     auto cpu = std::move(cr.value());
-    auto gr = vk::VkNacSession::create(*h.ctx, cfg);
+    // Explicit frame pacing (CyNNL 0.3 beginFrame) with two frames in flight.
+    vk::VkNacSessionOptions options;
+    options.maxFramesInFlight = 2;
+    auto gr = vk::VkNacSession::create(*h.ctx, cfg, options);
     check(gr.ok(), gr.status().message.c_str());
     auto gpu = std::move(gr.value());
     requireVk(gpu.upload(h.queue, h.pool, cpu));
@@ -192,6 +194,7 @@ void dynamic(VkHarness &h) {
     MultiRoomSimulator sim;
     for (int frame = -80; frame < 180; ++frame) {
         float opening = frame >= 20 ? 1.f : 0.f;
+        gpu.beginFrame(uint32_t(frame + 80)); // previous use of this slot completed (fence wait)
         h.run([&](VkCommandBuffer cmd) {
             requireVk(gpu.recordSimulate(cmd, qb.slice(), rays.slice(), n, rayCount, opening, 42));
             requireVk(gpu.recordResolve(cmd, rays.slice(), targets.slice(), n, rayCount));
@@ -226,7 +229,6 @@ void dynamic(VkHarness &h) {
             check(trans / (n * 4) < 2 && rt / (n * 4) < 25 && wet / (n * 4) < 6 && angle / n < 25,
                   "dynamic accuracy thresholds");
         }
-        requireVk(gpu.recycleDescriptors(h.fence));
     }
     lastError = std::fabs(pred[0].transmission[3] - .8f);
     std::cout << "GPU door error " << startError << " -> " << lastError << ", max jump=" << jump << '\n';
@@ -254,7 +256,7 @@ int main(int argc, char **argv) {
         check(selected.empty() || selected == "--parity" || selected == "--hash" ||
                   selected == "--geometry" || selected == "--dynamic",
               "Unknown test selection");
-        check(h.validationErrors == 0, "Vulkan validation errors");
+        check(h.validationErrors() == 0, "Vulkan validation errors");
         std::cout << "All Vulkan checks passed\n";
         return 0;
     } catch (const std::exception &e) {

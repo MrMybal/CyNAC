@@ -11,9 +11,10 @@ revision: 1
 
 ## Requirements {#requirements}
 
-Use CMake 3.22+ and a C++20 compiler. Place the CyNNL v0.2 source checkout next
-to CyNAC, or pass `-DCYNNL_DIR=/path/to/CyNNL`. The pinned integration revision
-is `e88089a84128bd4e9cea745d92d8e41def14fdcd`. No copy of CyNNL's neural
+Use CMake 3.23+ and a C++20 compiler. Place the CyNNL 0.3 source checkout next
+to CyNAC, or pass `-DCYNNL_DIR=/path/to/CyNNL`. An installed CyNNL package works
+too with `-DCYNAC_USE_INSTALLED_CYNNL=ON` (`find_package(CyNNL 0.3 CONFIG)`).
+The pinned integration revision is `48208809c274b5b555663325e891bd58ecf72580` (CyNNL 0.3.0). No copy of CyNNL's neural
 implementation is included.
 
 A CPU-only build needs no Vulkan SDK, Slang, Node.js or Python. On Windows,

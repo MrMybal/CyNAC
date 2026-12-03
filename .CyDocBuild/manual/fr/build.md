@@ -11,9 +11,11 @@ sourceRevision: 1
 
 ## Prérequis {#requirements}
 
-Utilisez CMake 3.22+ et un compilateur C++20. Placez les sources CyNNL v0.2 à
-côté de CyNAC, ou renseignez `-DCYNNL_DIR=/chemin/vers/CyNNL`. La révision
-d’intégration épinglée est `e88089a84128bd4e9cea745d92d8e41def14fdcd`.
+Utilisez CMake 3.23+ et un compilateur C++20. Placez les sources CyNNL 0.3 à
+côté de CyNAC, ou renseignez `-DCYNNL_DIR=/chemin/vers/CyNNL`. Un paquet CyNNL
+installé convient aussi avec `-DCYNAC_USE_INSTALLED_CYNNL=ON`
+(`find_package(CyNNL 0.3 CONFIG)`). La révision d’intégration épinglée est
+`48208809c274b5b555663325e891bd58ecf72580` (CyNNL 0.3.0).
 Le projet ne contient aucune copie de l’implémentation neuronale de CyNNL.
 
 La compilation CPU seule ne demande ni SDK Vulkan, ni Slang, ni Node.js, ni

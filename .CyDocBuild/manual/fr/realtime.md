@@ -54,10 +54,10 @@ et positions de sources connues par votre moteur.
 ## Portée de la garantie {#guarantee}
 
 Il s’agit d’une boîte de transfert de paramètres préparés, pas d’une inférence
-neuronale pour de nouvelles positions. L’API CPU/CompositeEncoding de CyNNL
-v0.2 alloue des vecteurs temporaires même après échauffement de la session.
-Une requête neuronale audio sans allocation nécessiterait une API workspace
-fourni par l’appelant dans CyNNL ; elle n’est pas disponible ici.
+neuronale pour de nouvelles positions. Depuis CyNNL 0.3,
+l’inférence du worker (`infer()`/`publish()`) n’alloue plus, mais elle utilise le
+pool de threads de CyNNL et lit des poids que l’entraînement modifie : gardez-la
+hors du thread audio.
 
 Le travail de copie est borné et proportionnel au nombre de sources, mais le
 système ou le processeur peut interrompre le callback. Mesurez votre délai audio

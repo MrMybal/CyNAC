@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
+#include <atomic>
 #include <cynac/core/session.hpp>
 #include <cynac/core/simulator.hpp>
 #include <cynac/core/trace.hpp>
 #if CYNAC_ENABLE_DSP
 #include <cynac/core/dsp.hpp>
 #endif
-#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -17,8 +17,9 @@
 #ifdef _MSC_VER
 #include <malloc.h>
 #endif
-thread_local bool countAlloc = false;
-thread_local size_t allocations = 0;
+// Global (not thread_local): CyNNL spreads CPU batches over its worker thread pool.
+std::atomic<bool> countAlloc{false};
+std::atomic<size_t> allocations{0};
 void *operator new(std::size_t n) {
     if (countAlloc)
         ++allocations;
@@ -176,7 +177,7 @@ void mailbox() {
     check(ok && allocations == 0, "audio reader allocated or failed");
     std::cout << "reader 64 sources: "
               << std::chrono::duration<double, std::micro>(stop - start).count() / 10000
-              << " us, allocations=" << allocations << '\n';
+              << " us, allocations=" << allocations.load() << '\n';
     std::atomic<bool> done = false, bad = false;
     std::atomic<uint64_t> successes = 0;
     std::thread consumer([&] {
@@ -229,6 +230,17 @@ void neural() {
     }
     check(last < first * .25f, "neural convergence");
     check(s.infer(q, out).ok(), "infer");
+    {
+        // CyNNL 0.3 CpuInferWorkspace: inference and publication reuse scratch reserved at create().
+        LockFreeAcousticReader warm(uint32_t(q.size()));
+        std::array<NacAcousticParams, 16> again{};
+        allocations = 0;
+        countAlloc = true;
+        bool ok = s.infer(q, again).ok() && s.publish(q, warm, 3).ok();
+        countAlloc = false;
+        std::cout << "worker infer+publish allocations=" << allocations.load() << '\n';
+        check(ok && allocations == 0, "worker inference allocated");
+    }
     check(out[0].rt60[2] > out[8].rt60[2] * 2, "learned material distinction");
     for (auto &p : out)
         physical(p);

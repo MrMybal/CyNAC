@@ -11,12 +11,13 @@ sourceRevision: 1
 
 ## Inférence neuronale temps réel {#audio}
 
-Le lecteur de paramètres préparés n’alloue pas. L’inférence neuronale CPU
-alloue encore : l’API CyNNL fournie crée des vecteurs temporaires dans les appels
-MLP et CompositeEncoding. Un échauffement de la session ne supprime pas ces
-allocations. Une API workspace d’inférence fourni par l’appelant dans CyNNL est
-nécessaire pour la requête neuronale sur thread audio demandée. CyNAC ne recopie
-pas son MLP pour contourner cette limite.
+Le lecteur de paramètres préparés n’alloue pas. Depuis CyNNL 0.3,
+`CpuNacSession::infer()` et `publish()` n’allouent pas non plus : ils passent par un
+`cynnl::CpuInferWorkspace` réservé par `create()`/`load()`. Ce sont toujours des
+appels de worker : CyNNL répartit les lots sur son pool de threads (passage de
+relais bloquant) et l’entraînement modifie les poids qu’ils lisent. Une requête
+neuronale pour de nouvelles positions sur le thread audio reste donc non prise en
+charge ; publiez des paramètres préparés.
 
 ## Précision acoustique {#accuracy}
 
@@ -48,7 +49,7 @@ encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
 
 | Symptôme | Action |
 | --- | --- |
-| CyNNL introuvable | Placer le checkout v0.2 à côté de CyNAC ou définir CYNNL_DIR |
+| CyNNL introuvable | Placer le checkout 0.3 à côté de CyNAC ou définir CYNNL_DIR |
 | Compilateur de shaders absent | Définir CYNNL_SLANGC_PATH ou utiliser le téléchargement officiel CyNNL |
 | Configuration/lot invalide | Vérifier bornes finies, capacités positives et spans correspondants |
 | Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille, capacité et propriété SPSC |

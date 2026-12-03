@@ -12,7 +12,7 @@ permissions:
   contents: read
 env:
   CYNNL_REPOSITORY: ${{ vars.CYNNL_REPOSITORY || 'MrMybal/CyNNL' }}
-  CYNNL_REF: ${{ vars.CYNNL_REF || 'e88089a84128bd4e9cea745d92d8e41def14fdcd' }}
+  CYNNL_REF: ${{ vars.CYNNL_REF || '48208809c274b5b555663325e891bd58ecf72580' }}
 jobs:
   cpu:
     strategy:

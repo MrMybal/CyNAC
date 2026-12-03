@@ -49,7 +49,6 @@ int gpuBench() {
                 throw std::runtime_error(r.status().message);
             if (iter)
                 total += profiler.ticksToMs(r.value()[0], r.value()[1]);
-            requireVk(gpu.recycleDescriptors(h.fence));
         }
         std::cout << "GPU fused query " << n << " = " << total / 5 << " ms\n";
     }
@@ -74,10 +73,9 @@ int gpuBench() {
         if (!t)
             throw std::runtime_error(t.status().message);
         total += profiler.ticksToMs(t.value()[0], t.value()[1]);
-        requireVk(gpu.recycleDescriptors(h.fence));
     }
     std::cout << "GPU simulate+resolve+online train 2048 rays/frame, 64 pairs = " << total / 10 << " ms\n";
-    if (h.validationErrors)
+    if (h.validationErrors())
         throw std::runtime_error("Vulkan validation failed");
     return 0;
 }

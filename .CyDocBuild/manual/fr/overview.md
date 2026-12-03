@@ -11,7 +11,7 @@ sourceRevision: 1
 ## Commencer {#start}
 
 CyNAC 0.1.0 est une bibliothèque C++20 de paramètres acoustiques fondée sur
-CyNNL v0.2 inchangé. Elle s’adresse aux développeurs de moteurs et d’audio qui
+CyNNL 0.3 inchangé. Elle s’adresse aux développeurs de moteurs et d’audio qui
 possèdent déjà leur graphe DSP. Le modèle transforme une paire source/auditeur
 en transmission, RT60 et énergie wet à quatre bandes, direction apparente et délai précoce.
 

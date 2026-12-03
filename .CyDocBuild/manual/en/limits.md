@@ -11,11 +11,12 @@ revision: 1
 
 ## Real-time neural inference {#audio}
 
-The prepared-parameter reader is allocation-free. CPU neural inference is not,
-because the supplied CyNNL API creates temporary vectors in MLP and composite
-encoding calls. Do not warm the session and assume those allocations disappear.
-A caller-owned inference workspace in CyNNL is needed for the requested
-audio-thread neural query. CyNAC does not duplicate its MLP to bypass this limit.
+The prepared-parameter reader is allocation-free. Since CyNNL 0.3,
+`CpuNacSession::infer()` and `publish()` are allocation-free too: they run through a
+`cynnl::CpuInferWorkspace` reserved by `create()`/`load()`. They are still worker
+calls: CyNNL spreads batches over its worker thread pool (blocking hand-off), and
+training mutates the weights they read. Neural queries for new positions on the
+audio thread therefore remain unsupported; publish prepared parameters instead.
 
 ## Acoustic accuracy {#accuracy}
 
@@ -43,7 +44,7 @@ validation. GPU FP16 results use tolerances rather than bitwise CPU parity.
 
 | Symptom | Action |
 | --- | --- |
-| CyNNL not found | Place the v0.2 checkout next to CyNAC or set CYNNL_DIR |
+| CyNNL not found | Place the 0.3 checkout next to CyNAC or set CYNNL_DIR |
 | Missing shader compiler | Set CYNNL_SLANGC_PATH or use CyNNL's official fetch |
 | Invalid configuration/batch | Check finite bounds, positive capacities and matching spans |
 | Reader returns false | Keep the prior batch; check count, capacity and SPSC ownership |

@@ -21,9 +21,11 @@ référencent doivent être achevées avant destruction. Utilisez un seul thread
 d’enregistrement par session et sérialisez ses soumissions : inférence et
 entraînement partagent des buffers de travail.
 
-Respectez les exigences de features/extensions activées de CyNNL. La découverte
-des capacités interroge le support physique ; elle ne retrouve pas les features
-activées lors de la création du périphérique. CyNAC choisit le backend GPU FP16
+Activez ce que renvoie `cynnl::vk::queryDeviceRequirements()` à la création du
+périphérique, puis passez la chaîne de features et les extensions réellement
+activées à `ExternalVkContext::enabledFeatureChain` / `enabledExtensionNames` :
+CyNNL désactive alors les backends non activés. `VK_KHR_push_descriptor` supprime
+toute gestion de descripteurs. CyNAC choisit le backend GPU FP16
 portable de CyNNL et active l’inférence fusionnée encoding+MLP avec des capacités
 train/infer maximales séparées.
 
@@ -35,7 +37,13 @@ train/infer maximales séparées.
 3. Pour apprendre, enregistrez `recordSimulate()` ou `recordTrace()`, puis
    `recordResolve()` et `recordTrain()`.
 4. Enregistrez `recordInfer()` pour produire les `NacAcousticParams` physiques.
-5. Soumettez et synchronisez via votre moteur. Contrôlez chaque Status renvoyé.
+5. Soumettez et synchronisez via votre moteur. Contrôlez chaque Status renvoyé :
+   un appel invalide n’enregistre rien.
+
+Chaque appel record commence par une barrière d’entrée depuis toutes les écritures
+précédentes, comme dans CyNNL 0.3 : des appels CyNAC/CyNNL successifs n’ont pas
+besoin de barrière entre eux. Ajoutez votre propre barrière avant qu’une de vos
+passes suivantes (transfert, relecture hôte, graphique) lise les sorties.
 
 Contexte, bornes, preset et configuration d’entraînement/EMA doivent correspondre
 au modèle CPU téléversé. Plusieurs threads d’enregistrement ne doivent pas utiliser
@@ -64,24 +72,27 @@ résolution des trajets géométriques.
 
 ## Transférer EMA au worker CPU {#ema}
 
-Enregistrez `recordEmaReadback(cmd)` après l’entraînement. L’appel copie les
-poids EMA FP32 MLP/encoding via les accesseurs BufferSlice en lecture seule de
-CyNNL v0.2 vers un tampon de staging unique. Il ne soumet rien et n’attend pas.
+Enregistrez `recordEmaReadback(cmd)` après l’entraînement. L’appel enregistre
+`recordWeightsReadback` de CyNNL (poids EMA, ou poids maîtres si EMA est désactivé)
+vers un tampon de staging unique, suivi d’une barrière vers l’hôte. Il ne soumet
+rien et n’attend pas.
 Soumettez le command buffer avec une fence possédée par l’appelant.
 
 Quand **la fence de cette soumission** est signalée, appelez
 `consumeEmaReadback(fence, cpuSession)` sur un worker. Une fence non signalée
-provoque immédiatement une erreur. Ne la réinitialisez pas avant consommation.
+renvoie immédiatement `StatusCode::OutOfRange` ; un périphérique perdu renvoie
+`StatusCode::DeviceError`. Ne la réinitialisez pas avant consommation.
 La session CPU peut ensuite inférer et [publier les paramètres](doc:realtime#handoff).
 
 Seuls les poids d’inférence sont importés. Les poids maîtres et l’historique de
 l’optimiseur CPU ne sont pas synchronisés pour reprendre l’entraînement CPU.
 Ce transfert ne constitue pas un transfert complet d’état d’entraînement.
 
-## Recycler les descripteurs {#descriptors}
+## Frames en vol {#descriptors}
 
-Le pool acoustique accepte 4096 enregistrements de passes. Appelez
-`recycleDescriptors(signaledFence)` uniquement lorsque **tous** les command
-buffers utilisant ces sets sont terminés. Respectez également les exigences de
-durée de vie des descripteurs CyNNL. Une fence signalée sans rapport avec ces
-travaux ne prouve pas leur achèvement.
+Avec `VK_KHR_push_descriptor` activé, il n’y a rien à recycler. Sinon, CyNAC et
+CyNNL utilisent des arènes de descripteurs par frame. Passez
+`VkNacSessionOptions{.maxFramesInFlight = N}` à `create()` et appelez
+`beginFrame(slot)` une fois par frame, après la fin de la frame qui utilisait
+`slot`. Avec la valeur par défaut `0`, les sets sont recyclés implicitement :
+sûr seulement tant que moins d’environ 12 000 passes acoustiques sont en vol.

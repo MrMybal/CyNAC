@@ -66,7 +66,7 @@ belongs in the audio callback. See the [complete contract](doc:realtime).
 
 ## Vulkan members {#vk-api}
 
-`VkNacSession::create(context, config)` returns a Result. The session is movable
+`VkNacSession::create(context, config, options = {})` returns a Result. The session is movable
 and non-copyable. Its recording methods return Status:
 
 | Method | Inputs / result |
@@ -79,7 +79,7 @@ and non-copyable. Its recording methods return Status:
 | recordTrace(cmd, queries, triangles, rays, count, triangleCount, config) | Diffuse geometric sampler |
 | recordEmaReadback(cmd) | Record one asynchronous staging copy |
 | consumeEmaReadback(fence, cpu) | Import completed inference weights |
-| recycleDescriptors(fence) | Reclaim completed acoustic descriptor sets |
+| beginFrame(slot) | Frame pacing when `maxFramesInFlight > 0` |
 
 Buffer arguments use `cynnl::vk::BufferSlice`; `network()` returns the
 underlying CyNNL VkNetwork. Read the [synchronization and lifetime rules](doc:vulkan)

@@ -5,7 +5,7 @@ copyrights and original license terms.
 
 ## C++ library and optional GPU build
 
-CyNNL v0.2 is consumed as a separate source dependency, not copied into CyNAC.
+CyNNL 0.3 is consumed as a separate source dependency, not copied into CyNAC.
 Its full MIT notice is also included in the documentation's
 [notice directory](Documentation/DocData/assets/notices/CyNNL-LICENSE.txt).
 

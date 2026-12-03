@@ -10,7 +10,7 @@ revision: 1
 
 ## Start here {#start}
 
-CyNAC 0.1.0 is a C++20 acoustic-parameter library built on unmodified CyNNL v0.2.
+CyNAC 0.1.0 is a C++20 acoustic-parameter library built on unmodified CyNNL 0.3.
 It is intended for engine and audio developers who already own their DSP graph.
 A model maps a source/listener pair to four-band transmission, RT60 and wet energy,
 plus apparent arrival direction and early delay.

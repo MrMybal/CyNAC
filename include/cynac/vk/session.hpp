@@ -6,8 +6,18 @@
 #include <memory>
 namespace cynac::vk {
 using cynnl::vk::BufferSlice;
-// Non-owning device/context. Single recording thread. Caller serializes shared
-// scratch, retains buffers, and completes all submissions before destruction.
+struct VkNacSessionOptions {
+    // 0: descriptor sets are recycled implicitly (no beginFrame needed). N > 0: call
+    // beginFrame(slot) once per frame, after the frame that last used `slot` has completed.
+    // Ignored when VK_KHR_push_descriptor is enabled on the device (nothing to recycle).
+    uint32_t maxFramesInFlight = 0;
+};
+// Non-owning device/context (the cynnl::vk::VkContext handle is copied). Single recording
+// thread. Caller serializes shared scratch, retains buffers, and completes all submissions
+// before destruction.
+// Synchronisation (same contract as CyNNL 0.3): every record* starts with an entry barrier from
+// all prior writes, so consecutive CyNAC/CyNNL calls need no host barrier. Outputs read by a later
+// host pass (transfer, host, graphics) need the host's own barrier.
 class VkNacSession {
   public:
     VkNacSession();
@@ -15,11 +25,15 @@ class VkNacSession {
     VkNacSession(VkNacSession &&) noexcept;
     VkNacSession &operator=(VkNacSession &&) noexcept;
     VkNacSession(const VkNacSession &) = delete;
-    static cynnl::Result<VkNacSession> create(const cynnl::vk::VkContext &, const NacConfig &);
+    static cynnl::Result<VkNacSession> create(const cynnl::vk::VkContext &, const NacConfig &,
+                                              const VkNacSessionOptions & = {});
     cynnl::Status upload(VkQueue, VkCommandPool, const CpuNacSession &);
+    // Frame pacing when maxFramesInFlight > 0 (forwards to the CyNNL network).
+    void beginFrame(uint32_t frameSlot) noexcept;
     // Input NacQuery ABI is 6 packed floats; output is 16 packed physical floats.
     cynnl::Status recordInfer(VkCommandBuffer, BufferSlice queries, BufferSlice params, uint32_t count);
     // Targets are physical NacAcousticParams. Packing and query preparation run on GPU.
+    // Non-finite gradients skip the step on the GPU (CyNNL 0.3 train state).
     cynnl::Status recordTrain(VkCommandBuffer, BufferSlice queries, BufferSlice targets, uint32_t count);
     cynnl::Status recordResolve(VkCommandBuffer, BufferSlice rays, BufferSlice params, uint32_t count,
                                 uint32_t raysPerQuery, ResolveConfig = {});
@@ -30,13 +44,13 @@ class VkNacSession {
     // Output count per query = paths*(maxBounces+1), suitable for recordResolve.
     cynnl::Status recordTrace(VkCommandBuffer, BufferSlice queries, BufferSlice triangles, BufferSlice rays,
                               uint32_t count, uint32_t triangleCount, TraceConfig = {});
-    // One staging slot. record after training. No queue submission or wait here.
+    // One staging slot (CyNNL recordWeightsReadback). Record after training; ends with a
+    // barrier to the host. No queue submission or wait here.
     cynnl::Status recordEmaReadback(VkCommandBuffer);
-    // Fence must belong to the submission containing recordEmaReadback and must
-    // remain signaled through this call. No waiting; VK_NOT_READY is returned as status.
+    // Fence must belong to the submission containing recordEmaReadback and must remain signaled
+    // through this call. No waiting: an unsignaled fence returns StatusCode::OutOfRange, a device
+    // error returns StatusCode::DeviceError.
     cynnl::Status consumeEmaReadback(VkFence completion, CpuNacSession &);
-    // Reset only after all command buffers referencing our descriptor sets completed.
-    cynnl::Status recycleDescriptors(VkFence completion);
     cynnl::vk::VkNetwork &network() noexcept;
 
   private:
