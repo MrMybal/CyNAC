@@ -9,7 +9,7 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
-find_dependency(CyNNL 0.3 CONFIG)
+find_dependency(CyNNL 0.4 CONFIG)
 
 set(CYNAC_VULKAN_ENABLED @CYNAC_CFG_VULKAN@)
 if(CYNAC_VULKAN_ENABLED AND NOT TARGET cynnl::vk)

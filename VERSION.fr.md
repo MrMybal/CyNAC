@@ -2,7 +2,7 @@
 
 [English](VERSION.md)
 
-Cette préversion en sources fournit une bibliothèque C++20 de paramètres acoustiques et un adaptateur Vulkan 1.3+ optionnel fondés sur CyNNL 0.3 inchangé. Le lecteur documentaire est CyDoc **0.2.0**, indépendamment de la version de CyNAC. Aucun téléchargement d’application CyNAC précompilée n’est proposé.
+Cette préversion en sources fournit une bibliothèque C++20 de paramètres acoustiques et un adaptateur Vulkan 1.3+ optionnel fondés sur CyNNL 0.4 inchangé. Le lecteur documentaire est CyDoc **0.2.0**, indépendamment de la version de CyNAC. Aucun téléchargement d’application CyNAC précompilée n’est proposé.
 
 ## Disponible
 

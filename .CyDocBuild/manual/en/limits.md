@@ -44,7 +44,7 @@ validation. GPU FP16 results use tolerances rather than bitwise CPU parity.
 
 | Symptom | Action |
 | --- | --- |
-| CyNNL not found | Place the 0.3 checkout next to CyNAC or set CYNNL_DIR |
+| CyNNL not found | Place the 0.4 checkout next to CyNAC or set CYNNL_DIR |
 | Missing shader compiler | Set CYNNL_SLANGC_PATH or use CyNNL's official fetch |
 | Invalid configuration/batch | Check finite bounds, positive capacities and matching spans |
 | Reader returns false | Keep the prior batch; check count (or use the counting `read`), capacity and SPSC ownership |

@@ -16,7 +16,7 @@ struct VkNacSessionOptions {
 // Non-owning device/context (the cynnl::vk::VkContext handle is copied). Single recording
 // thread. Caller serializes shared scratch, retains buffers, and completes all submissions
 // before destruction.
-// Synchronisation (same contract as CyNNL 0.3): every record* starts with an entry barrier from
+// Synchronisation (same contract as CyNNL 0.3 / 0.4): every record* starts with an entry barrier from
 // all prior writes, so consecutive CyNAC/CyNNL calls need no host barrier. Outputs read by a later
 // host pass (transfer, host, graphics) need the host's own barrier.
 class VkNacSession {

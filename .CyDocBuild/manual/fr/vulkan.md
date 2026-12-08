@@ -41,7 +41,7 @@ train/infer maximales séparées.
    un appel invalide n’enregistre rien.
 
 Chaque appel record commence par une barrière d’entrée depuis toutes les écritures
-précédentes, comme dans CyNNL 0.3 : des appels CyNAC/CyNNL successifs n’ont pas
+précédentes, comme dans CyNNL 0.3 et 0.4 : des appels CyNAC/CyNNL successifs n’ont pas
 besoin de barrière entre eux. Ajoutez votre propre barrière avant qu’une de vos
 passes suivantes (transfert, relecture hôte, graphique) lise les sorties.
 

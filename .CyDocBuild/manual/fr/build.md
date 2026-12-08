@@ -11,11 +11,11 @@ sourceRevision: 1
 
 ## Prérequis {#requirements}
 
-Utilisez CMake 3.23+ et un compilateur C++20. Placez les sources CyNNL 0.3 à
+Utilisez CMake 3.23+ et un compilateur C++20. Placez les sources CyNNL 0.4 à
 côté de CyNAC, ou renseignez `-DCYNNL_DIR=/chemin/vers/CyNNL`. Un paquet CyNNL
 installé convient aussi avec `-DCYNAC_USE_INSTALLED_CYNNL=ON`
-(`find_package(CyNNL 0.3 CONFIG)`). La révision d’intégration épinglée est
-`48208809c274b5b555663325e891bd58ecf72580` (CyNNL 0.3.0).
+(`find_package(CyNNL 0.4 CONFIG)`). La révision d’intégration épinglée est
+`4b3812b8ad0faa3276dbea9f70422735d066866f` (CyNNL 0.4.0).
 Le projet ne contient aucune copie de l’implémentation neuronale de CyNNL.
 
 La compilation CPU seule ne demande ni SDK Vulkan, ni Slang, ni Node.js, ni
@@ -57,14 +57,14 @@ dans le module consommateur, auquel vous transmettez
 
 ## Installer et utiliser find_package {#install}
 
-Installez d’abord CyNNL 0.3, puis configurez CyNAC avec
+Installez d’abord CyNNL 0.4, puis configurez CyNAC avec
 `-DCYNAC_USE_INSTALLED_CYNNL=ON` (qui active `CYNAC_INSTALL`) et lancez
 `cmake --install`. Le paquet installe les en-têtes, les bibliothèques, le module
 public `cynac.slang` (`share/cynac/slang`, exposé par `CYNAC_PUBLIC_SLANG_DIR`)
 et `lib/cmake/CyNAC` :
 
 ```cmake
-find_package(CyNAC 0.1 REQUIRED)   # trouve CyNNL 0.3 comme dépendance
+find_package(CyNAC 0.1 REQUIRED)   # trouve CyNNL 0.4 comme dépendance
 target_link_libraries(your_parameter_module PRIVATE cynac::core)
 if(CYNAC_VULKAN_ENABLED)
   target_link_libraries(your_parameter_module PRIVATE cynac::vk)
@@ -83,7 +83,7 @@ peuvent pas référencer un CyNNL compilé avec `add_subdirectory`.
 | CYNAC_BUILD_TESTS | ON | Compiler les tests CPU et les tests GPU optionnels |
 | CYNAC_BUILD_BENCHMARKS | ON | Compiler cynac-bench |
 | CYNAC_BUILD_EXAMPLES | OFF | Compiler le producteur autonome de paramètres |
-| CYNAC_USE_INSTALLED_CYNNL | OFF | Utiliser `find_package(CyNNL 0.3)` au lieu de `CYNNL_DIR` |
+| CYNAC_USE_INSTALLED_CYNNL | OFF | Utiliser `find_package(CyNNL 0.4)` au lieu de `CYNNL_DIR` |
 | CYNAC_INSTALL | = CYNAC_USE_INSTALLED_CYNNL | Générer les règles d’installation et le paquet CyNAC |
 
 ## Compilation Vulkan {#vulkan-build}

@@ -49,7 +49,7 @@ encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
 
 | Symptôme | Action |
 | --- | --- |
-| CyNNL introuvable | Placer le checkout 0.3 à côté de CyNAC ou définir CYNNL_DIR |
+| CyNNL introuvable | Placer le checkout 0.4 à côté de CyNAC ou définir CYNNL_DIR |
 | Compilateur de shaders absent | Définir CYNNL_SLANGC_PATH ou utiliser le téléchargement officiel CyNNL |
 | Configuration/lot invalide | Vérifier bornes finies, capacités positives et spans correspondants |
 | Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille (ou utiliser le `read` qui renvoie le nombre), capacité et propriété SPSC |

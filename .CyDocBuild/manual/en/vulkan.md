@@ -39,7 +39,7 @@ fused encoding+MLP inference with separate maximum infer/train batch sizes.
    an invalid call records nothing.
 
 Every record call starts with an entry barrier from all prior writes, as in CyNNL
-0.3, so consecutive CyNAC/CyNNL calls need no barrier between them. Add your own
+0.3 and 0.4, so consecutive CyNAC/CyNNL calls need no barrier between them. Add your own
 barrier before a later pass of yours (transfer, host readback, graphics) reads
 the outputs.
 

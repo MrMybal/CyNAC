@@ -2,7 +2,7 @@
 
 [Français](VERSION.fr.md)
 
-This source preview provides a C++20 acoustic-parameter library and an optional Vulkan 1.3+ adapter built on unmodified CyNNL 0.3. The documentation reader is CyDoc **0.2.0**, independently of the CyNAC version. No prebuilt CyNAC application download is provided.
+This source preview provides a C++20 acoustic-parameter library and an optional Vulkan 1.3+ adapter built on unmodified CyNNL 0.4. The documentation reader is CyDoc **0.2.0**, independently of the CyNAC version. No prebuilt CyNAC application download is provided.
 
 ## Available
 

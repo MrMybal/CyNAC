@@ -18,7 +18,7 @@
 
 An engine-independent library that learns a compact 3D acoustic field and
 returns parameters for your own audio or spatialization module. CyNAC uses
-**CyNNL 0.3** for encoding, neural inference, Adam and EMA. These components
+**CyNNL 0.4** for encoding, neural inference, Adam and EMA. These components
 are neither duplicated nor modified.
 
 > **IN DEVELOPMENT · 0.1.0**
@@ -67,7 +67,7 @@ Access to the source repositories is required. Place CyNNL next to CyNAC, or con
 
 ```sh
 git clone https://github.com/MrMybal/CyNNL.git
-git -C CyNNL checkout 48208809c274b5b555663325e891bd58ecf72580
+git -C CyNNL checkout 4b3812b8ad0faa3276dbea9f70422735d066866f
 git clone https://github.com/MrMybal/CyNAC.git
 cd CyNAC
 ```
@@ -128,7 +128,7 @@ their original terms. No Python, CUDA or PyTorch runtime is used by CyNAC.
 
 | Library · source | License · terms | Use / scope |
 | --- | --- | --- |
-| [CyNNL 0.3](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/48208809c274b5b555663325e891bd58ecf72580/LICENSE) | Required core; optional Vulkan backend, encodings, MLP, Adam and EMA. |
+| [CyNNL 0.4](https://github.com/MrMybal/CyNNL) | [MIT](https://github.com/MrMybal/CyNNL/blob/4b3812b8ad0faa3276dbea9f70422735d066866f/LICENSE) | Required core; optional Vulkan backend, encodings, MLP, Adam and EMA. |
 | [volk](https://github.com/zeux/volk) | [MIT](https://github.com/zeux/volk/blob/vulkan-sdk-1.4.309.0/LICENSE.md) | Vulkan loader through the optional CyNNL target. |
 | [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers) | [MIT / Apache-2.0](https://github.com/KhronosGroup/Vulkan-Headers/blob/v1.4.309/LICENSE.md) | Headers for the optional Vulkan build. |
 | [Slang](https://github.com/shader-slang/slang) | [MIT](https://github.com/shader-slang/slang/blob/v2026.23/LICENSE) | Build-time shader compiler; retain its component notices. |

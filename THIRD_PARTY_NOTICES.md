@@ -5,13 +5,14 @@ copyrights and original license terms.
 
 ## C++ library and optional GPU build
 
-CyNNL 0.3 is consumed as a separate source dependency, not copied into CyNAC.
+CyNNL 0.4 is consumed as a separate source dependency, not copied into CyNAC.
 Its full MIT notice is also included in the documentation's
 [notice directory](Documentation/DocData/assets/notices/CyNNL-LICENSE.txt).
 
 The optional CyNNL Vulkan build uses volk (MIT), Vulkan-Headers (MIT/Apache-2.0
 licensing as specified in its distribution) and the official Slang compiler
-(MIT with additional component notices). These tools/sources are obtained by
+(MIT with additional component notices). volk and Vulkan-Headers are bundled in
+CyNNL's `third_party/` directory; the Slang compiler is found or downloaded by
 CyNNL's build configuration. This repository does not redistribute their
 compiler/tool packages; retain the complete notices from those distributions
 when packaging them or distributing linked dependencies.
