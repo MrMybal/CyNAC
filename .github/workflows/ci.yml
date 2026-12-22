@@ -61,7 +61,7 @@ jobs:
             run: ./build/cynac-tests-cpu
           - name: thread
             flags: -fsanitize=thread
-            run: ./build/cynac-tests-cpu --mailbox
+            run: ./build/cynac-tests-cpu --mailbox && ./build/cynac-tests-cpu --concurrent
     name: sanitizer (${{ matrix.name }})
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0

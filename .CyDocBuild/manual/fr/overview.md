@@ -38,9 +38,10 @@ l’[API de paramètres](doc:reference).
 ## Contrat des threads {#threads}
 
 L’inférence neuronale, l’entraînement, les fichiers de modèle et le readback GPU
-s’exécutent sur un worker. L’inférence CPU actuelle de CyNNL alloue. Le lecteur
-audio sans verrou copie uniquement un lot préparé ; il n’évalue pas une nouvelle
-position depuis un snapshot EMA. Voir le [transfert audio](doc:realtime) et les
+s’exécutent sur des workers. Un worker peut
+[entraîner une session pendant qu’un autre l’interroge](doc:cpu#concurrent). Le
+lecteur audio sans verrou copie uniquement un lot préparé ; il n’évalue pas une
+nouvelle position. Voir le [transfert audio](doc:realtime) et les
 [limites](doc:limits).
 
 Le manuel exporté utilise le lecteur CyDoc 0.2.0 et s’ouvre directement depuis

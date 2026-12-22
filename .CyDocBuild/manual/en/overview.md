@@ -36,10 +36,10 @@ is optional; the main product is the [parameter API](doc:reference).
 
 ## Thread contract {#threads}
 
-Neural inference, training, model I/O and GPU readback run on a worker. CyNNL's
-current CPU inference allocates. The lock-free audio reader only copies a
-prepared parameter batch; it does not infer a new position from an EMA snapshot.
-See [audio handoff](doc:realtime) and [limitations](doc:limits).
+Neural inference, training, model I/O and GPU readback run on workers. One worker
+may [train a session while another one asks it](doc:cpu#concurrent). The lock-free
+audio reader only copies a prepared parameter batch; it does not infer a new
+position. See [audio handoff](doc:realtime) and [limitations](doc:limits).
 
 The exported manual uses CyDoc reader 0.2.0 and opens directly from local files.
 Keep its complete directory together. English and French use the same topic and

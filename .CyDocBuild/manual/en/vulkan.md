@@ -87,7 +87,9 @@ Once **that submission's fence** signals, call
 `consumeEmaReadback(fence, cpuSession)` on a worker. An unsignaled fence returns
 `StatusCode::OutOfRange` immediately; a lost device returns
 `StatusCode::DeviceError`. Do not reset the fence before consumption. The CPU session
-can then infer and [publish acoustic parameters](doc:realtime#handoff).
+can then infer and [publish acoustic parameters](doc:realtime#handoff). The call
+belongs to the [training side](doc:cpu#concurrent) of that session: another worker
+may keep inferring, and gets the new weights with its next batch.
 
 Only inference weights are imported. CPU master weights and optimizer history
 are not synchronized for continuing CPU training. Do not mistake this operation

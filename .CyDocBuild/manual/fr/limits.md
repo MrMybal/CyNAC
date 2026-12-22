@@ -15,9 +15,9 @@ Le lecteur de paramètres préparés n’alloue pas. Depuis CyNNL 0.3,
 `CpuNacSession::infer()` et `publish()` n’allouent pas non plus : ils passent par un
 `cynnl::CpuInferWorkspace` réservé par `create()`/`load()`. Ce sont toujours des
 appels de worker : CyNNL répartit les lots sur son pool de threads (passage de
-relais bloquant) et l’entraînement modifie les poids qu’ils lisent. Une requête
-neuronale pour de nouvelles positions sur le thread audio reste donc non prise en
-charge ; publiez des paramètres préparés.
+relais bloquant). Une requête neuronale pour de nouvelles positions sur le thread
+audio reste donc non prise en charge ; publiez des paramètres préparés. Un autre
+thread peut [entraîner la session pendant ce temps](doc:cpu#concurrent).
 
 ## Précision acoustique {#accuracy}
 

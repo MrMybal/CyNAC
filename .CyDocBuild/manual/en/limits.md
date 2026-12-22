@@ -14,9 +14,10 @@ revision: 1
 The prepared-parameter reader is allocation-free. Since CyNNL 0.3,
 `CpuNacSession::infer()` and `publish()` are allocation-free too: they run through a
 `cynnl::CpuInferWorkspace` reserved by `create()`/`load()`. They are still worker
-calls: CyNNL spreads batches over its worker thread pool (blocking hand-off), and
-training mutates the weights they read. Neural queries for new positions on the
-audio thread therefore remain unsupported; publish prepared parameters instead.
+calls: CyNNL spreads batches over its worker thread pool (blocking hand-off).
+Neural queries for new positions on the audio thread therefore remain unsupported;
+publish prepared parameters instead. Another thread may
+[train the session meanwhile](doc:cpu#concurrent).
 
 ## Acoustic accuracy {#accuracy}
 

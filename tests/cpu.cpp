@@ -9,6 +9,7 @@
 #endif
 #include <chrono>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -537,6 +538,78 @@ void neural() {
     check(!CpuNacSession::create(cfg).ok(), "reject invalid config");
     std::cout << "neural loss " << first << " -> " << last << '\n';
 }
+// Audit A1: one thread trains while another one infers. Training is deterministic, so a first run gives
+// the answers of every step; answers given during the second one must be those of a complete step.
+void concurrent() {
+    using namespace cynac;
+    for (auto preset : {NacPreset::Lite, NacPreset::Desktop}) {
+        const size_t steps = preset == NacPreset::Lite ? 600 : 150;
+        NacConfig cfg;
+        cfg.preset = preset;
+        cfg.emaDecay = .5f; // answers move a lot from one step to the next
+        std::array<NacQuery, 32> lesson;
+        std::array<NacAcousticParams, 32> truth;
+        MultiRoomSimulator sim;
+        for (size_t i = 0; i < lesson.size(); ++i) {
+            lesson[i] = {{-8 + float(i % 8) * 2, float(i / 8) - 2, 1.5f}, {float(i % 5) * 3 - 6, 2, 1.5f}};
+            truth[i] = sim.evaluate(lesson[i], 512, i);
+        }
+        using Answers = std::array<NacAcousticParams, 32>;
+        auto same = [](const Answers &a, const Answers &b) { return std::memcmp(&a, &b, sizeof(a)) == 0; };
+        std::vector<Answers> versions(steps + 1);
+        {
+            auto made = CpuNacSession::create(cfg);
+            check(made.ok(), "reference session");
+            check(made.value().infer(lesson, versions[0]).ok(), "reference infer");
+            for (size_t i = 0; i < steps; ++i)
+                check(made.value().train(lesson, truth).ok() &&
+                          made.value().infer(lesson, versions[i + 1]).ok(),
+                      "reference step");
+        }
+        auto made = CpuNacSession::create(cfg);
+        check(made.ok(), "concurrent session");
+        auto &session = made.value();
+        std::atomic<bool> stop = false, failed = false;
+        std::atomic<size_t> torn = 0, backwards = 0, answers = 0, seen = 0;
+        std::thread asking([&] {
+            Answers out{};
+            size_t version = 0;
+            while (!stop) {
+                if (!session.infer(lesson, out).ok())
+                    failed = true;
+                ++answers;
+                size_t v = version;
+                while (v <= steps && !same(out, versions[v]))
+                    ++v;
+                if (v <= steps) {
+                    seen += v != version;
+                    version = v;
+                } else {
+                    const bool older = std::any_of(versions.begin(), versions.begin() + ptrdiff_t(version),
+                                                   [&](const Answers &a) { return same(out, a); });
+                    ++(older ? backwards : torn);
+                }
+            }
+        });
+        while (answers == 0)
+            std::this_thread::yield();
+        for (size_t i = 0; i < steps; ++i)
+            if (!session.train(lesson, truth).ok())
+                failed = true;
+        const size_t during = answers;
+        stop = true;
+        asking.join();
+        std::cout << (preset == NacPreset::Lite ? "Lite" : "Desktop") << ": " << during
+                  << " batches answered during " << steps << " steps, " << seen << " versions seen, torn "
+                  << torn << ", backwards " << backwards << '\n';
+        check(!failed, "concurrent train/infer failed");
+        check(torn == 0, "an answer mixes the weights of two steps");
+        check(backwards == 0, "an answer uses older weights than the previous one");
+        Answers last{};
+        check(session.infer(lesson, last).ok() && same(last, versions[steps]),
+              "the last step is not in the answers that follow it");
+    }
+}
 void dynamic() {
     using namespace cynac;
     std::array<float, 2> jumps{}, errors{};
@@ -635,7 +708,7 @@ int main(int argc, char **argv) {
     try {
         // Optional single test (sanitizer jobs): --acoustics, --bvh, --reverberation, --sabine, --mailbox,
         // --neural,
-        // --dynamic, --dsp.
+        // --concurrent, --dynamic, --dsp.
         const std::string_view only = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
         bool matched = only.empty();
         auto run = [&](std::string_view name, void (*test)()) {
@@ -650,6 +723,7 @@ int main(int argc, char **argv) {
         run("--sabine", sabine);
         run("--mailbox", mailbox);
         run("--neural", neural);
+        run("--concurrent", concurrent);
         run("--dynamic", dynamic);
 #if CYNAC_ENABLE_DSP
         run("--dsp", dsp);

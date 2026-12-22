@@ -11,6 +11,7 @@ Fixes from the audit of 2026-12-22. The numbers are those of the audit. The API 
 - **B1 — A room rings as long as its walls let it.** The tracer stopped after `maxBounces` bounces, so RT60 was that of the cut: 0.05 s with the 4 default bounces and about 0.3 s with 16, whatever the material. `traceAcousticRays` and `VkNacSession::recordTrace` now continue the reverberation with Eyring's formula, from the mean absorption and mean free path measured on the paths. In a 10 × 8 × 4 m box, wood gives 1.04 / 1.32 / 1.61 / 2.03 s (Eyring: 1.04 / 1.33 / 1.61 / 2.03 s) instead of 0.37 / 0.38 / 0.39 / 0.33 s. The size of the output does not change: the tail uses slot 0 of the paths 1 and up, which used to stay empty.
 - **B2 — The reverberant level has a reference, and is right.** `wetDb` is now relative to **the direct sound at 1 m**; the reference was not written anywhere and the traced level was 4π too low. It rises by 11 dB for every traced room, on the CPU and the GPU, and by 11 to 18 dB with B1. In a 10 × 8 × 4 m box it is within 0.5 dB of theory with 16 bounces, 1 dB with 4. **If your mix made up for the missing level, take that away.** The norm of `portalDir` goes down in reverberant places (0.96 to 0.70 in bare concrete), since early reflections have their real weight; its direction does not move. The two-room simulator does not change.
 - **A3 — Tests against theory.** Rectangular rooms are compared with Sabine's formula on the CPU and the GPU, from the rays to the answers of a network trained on them.
+- **A1 — Train and answer at the same time.** Inference has its own copy of the weights, replaced at the end of each training step: one thread may call `infer` or `publish` while another one calls `train`, `save` or `consumeEmaReadback`. No answer mixes two steps any more, and neither side waits for the other. A session takes three more copies of its inference weights (2.5 MiB for Desktop). **If you change the weights yourself through `network()`, call the new `syncInference()` afterwards**, otherwise inference keeps the previous ones.
 
 ## Available
 
@@ -23,7 +24,7 @@ Fixes from the audit of 2026-12-22. The numbers are those of the audit. The API 
 
 ## Known limitations
 
-- Worker inference is allocation-free (CyNNL 0.3 `CpuInferWorkspace`) but uses CyNNL's worker thread pool and reads weights that training mutates. The audio reader reads prepared parameters; it does not evaluate arbitrary new positions from a weight snapshot.
+- Worker inference is allocation-free (CyNNL 0.3 `CpuInferWorkspace`) but uses CyNNL's worker thread pool. The audio reader reads prepared parameters; it does not evaluate arbitrary new positions from a weight snapshot.
 - The first `VkNacSession::create` on a device can spend minutes compiling CyNNL pipelines in the driver; later runs use the driver cache. Pass an `ExternalVkContext::pipelineCache` to keep that cost out of your startup.
 - The tracer is diffuse geometric acoustics without a general wave/portal diffraction solver. The two-room scene is an analytical approximation.
 - EMA does not replace coefficient smoothing in the consuming DSP module.

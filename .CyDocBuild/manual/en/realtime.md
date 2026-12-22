@@ -68,8 +68,8 @@ that batch with the source identities/positions known to your engine.
 
 This is a prepared-parameter mailbox, not neural inference for new positions.
 Worker inference (`infer()`/`publish()`) is allocation-free since CyNNL 0.3, but it
-uses CyNNL's worker thread pool and reads weights that training mutates: keep it
-off the audio thread.
+uses CyNNL's worker thread pool: keep it off the audio thread. It may run while
+another worker [trains the session](doc:cpu#concurrent).
 
 The copy has bounded work proportional to the source count, but an operating
 system or processor can still interrupt the callback. Measure your own end-to-end

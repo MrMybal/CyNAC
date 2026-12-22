@@ -61,7 +61,8 @@ class VkNacSession {
     cynnl::Status recordEmaReadback(VkCommandBuffer);
     // Fence must belong to the submission containing recordEmaReadback and must remain signaled
     // through this call. No waiting: an unsignaled fence returns StatusCode::OutOfRange, a device
-    // error returns StatusCode::DeviceError.
+    // error returns StatusCode::DeviceError. Belongs to the training side of the CPU session: another
+    // thread may infer meanwhile.
     cynnl::Status consumeEmaReadback(VkFence completion, CpuNacSession &);
     cynnl::vk::VkNetwork &network() noexcept;
 

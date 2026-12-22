@@ -63,8 +63,26 @@ loaded.
 `maxInferBatchSize`. Empty batches are valid no-ops. Queries outside the AABB
 clamp to its boundary; select bounds covering your actual scene.
 
-These methods are worker-thread APIs and may allocate. Do not call them
-concurrently on one session or inside the audio callback.
+These methods are worker-thread APIs: do not call them inside the audio callback.
+
+### Train and answer at the same time {#concurrent}
+
+One thread may train a session while another one asks it. Each side has its own calls:
+
+| Side | Calls |
+| --- | --- |
+| Training | `train`, `save`, `network()`, `syncInference`, and the [EMA readback](doc:vulkan#ema) into this session |
+| Inference | `infer`, `publish` |
+
+Inference reads its own copy of the weights, replaced at the end of each training
+step. A batch is answered with the weights of a single step, the newest one when
+the batch starts, and neither side waits for the other. The session holds three
+copies of the inference weights for this (841 KiB each for Desktop, 12 KiB for
+Lite). Two threads must not use the same side at once, and both must have stopped
+before the session is moved or destroyed.
+
+If you change the weights yourself through `network()`, call `syncInference()`
+afterwards: `infer()` keeps the previous ones until then.
 
 ## Save and load {#files}
 

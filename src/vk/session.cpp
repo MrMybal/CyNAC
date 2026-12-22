@@ -339,6 +339,7 @@ cynnl::Status VkNacSession::consumeEmaReadback(VkFence completion, CpuNacSession
     if (auto st = s.net.applyWeightsReadback(s.readback.data(), s.readback.size(), cpu.network(), s.emaSet);
         !st)
         return st;
+    cpu.syncInference();
     s.pending = false;
     return {};
 }

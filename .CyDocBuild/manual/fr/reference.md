@@ -35,6 +35,7 @@ cynnl::Result<float> train(std::span<const NacQuery>,
 cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>);
 cynnl::Status publish(std::span<const NacQuery>, LockFreeAcousticReader&,
                       uint64_t generation);
+void syncInference() noexcept;
 cynnl::Status save(const std::filesystem::path&) const;
 static cynnl::Result<CpuNacSession> load(const std::filesystem::path&);
 ```
@@ -43,7 +44,9 @@ static cynnl::Result<CpuNacSession> load(const std::filesystem::path&);
 Ces signatures sont des membres de `CpuNacSession`, pas des fonctions libres.
 `config()` et `network()` exposent la configuration et le modèle CyNNL
 sous-jacent. L’accès mutable direct sert à une intégration contrôlée sur worker ;
-maintenez les tailles de buffers et la configuration valides.
+maintenez les tailles de buffers et la configuration valides, puis appelez
+`syncInference()` pour que l’inférence voie les nouveaux poids. `infer` et `publish`
+peuvent tourner [pendant qu’un autre thread entraîne](doc:cpu#concurrent).
 
 `LockFreeAcousticReader(capacity=128)` n’est pas copiable. Ses méthodes
 `publish(span<const NacAcousticParams>, generation)` et

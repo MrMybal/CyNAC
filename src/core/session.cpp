@@ -7,6 +7,7 @@
 #include <cynnl/core/serializer.hpp>
 #include <fstream>
 #include <string>
+#include <utility>
 namespace cynac {
 namespace {
 // Inference is processed in chunks of this many queries (bounded workspace memory).
@@ -28,6 +29,41 @@ uint32_t take(std::span<const uint8_t> v, size_t &pos) {
     return x;
 }
 } // namespace
+// Three copies of the inference weights: one the training side fills, one the inference side reads, and the
+// newest complete one, which both exchange with their own. With two, training would have to wait for the
+// end of a long inference.
+struct CpuNacSession::InferenceWeights {
+    static constexpr uint32_t kFresh = 4; // the newest copy was not read yet
+    std::array<cynnl::CpuNetwork, 3> copies;
+    uint32_t training = 0;           // owned by the training side
+    std::atomic<uint32_t> newest{1}; // index | kFresh
+    uint32_t inference = 2;          // owned by the inference side
+    const cynnl::CpuNetwork &latest() noexcept {
+        // The release of syncInference() makes the copied weights visible to the acquire here, and the
+        // other way round for the copy that is given back.
+        if (newest.load(std::memory_order_relaxed) & kFresh)
+            inference = newest.exchange(inference, std::memory_order_acq_rel) & ~kFresh;
+        return copies[inference];
+    }
+};
+CpuNacSession::CpuNacSession() = default;
+CpuNacSession::~CpuNacSession() = default;
+CpuNacSession::CpuNacSession(CpuNacSession &&) noexcept = default;
+CpuNacSession &CpuNacSession::operator=(CpuNacSession &&) noexcept = default;
+void CpuNacSession::syncInference() noexcept {
+    auto &w = *weights_;
+    auto &to = w.copies[w.training];
+    // Same choice as CpuNetwork::infer(useEmaWeights = true).
+    const bool ema = network_.config().ema.enabled;
+    const auto &mlp =
+        ema ? std::as_const(network_).mlpEmaParams() : std::as_const(network_).mlpMasterParams();
+    const auto &enc =
+        ema ? std::as_const(network_).encEmaParams() : std::as_const(network_).encMasterParams();
+    std::copy(mlp.begin(), mlp.end(), (ema ? to.mlpEmaParams() : to.mlpMasterParams()).begin());
+    std::copy(enc.begin(), enc.end(), (ema ? to.encEmaParams() : to.encMasterParams()).begin());
+    w.training = w.newest.exchange(w.training | InferenceWeights::kFresh, std::memory_order_acq_rel) &
+                 ~InferenceWeights::kFresh;
+}
 cynnl::Result<CpuNacSession> CpuNacSession::adopt(const NacConfig &cfg, cynnl::CpuNetwork &&net) {
     if (auto st = cynnl::checkCompatible(net.config(), networkConfig(cfg)); !st)
         return cynnl::Status::error(cynnl::StatusCode::InvalidFormat,
@@ -39,8 +75,18 @@ cynnl::Result<CpuNacSession> CpuNacSession::adopt(const NacConfig &cfg, cynnl::C
     if (!ws)
         return ws.status();
     CpuNacSession s;
+    s.weights_ = std::make_unique<InferenceWeights>();
+    for (auto &copy : s.weights_->copies) {
+        auto made = cynnl::CpuNetwork::create(net.config());
+        if (!made)
+            return made.status();
+        copy = std::move(made.value());
+        copy.mlpOptimStates().clear(); // never trained
+        copy.encOptimStates().clear();
+    }
     s.config_ = cfg;
     s.network_ = std::move(net);
+    s.syncInference();
     s.workspace_ = std::move(ws.value());
     s.trainInputs_.resize(size_t(cfg.maxTrainBatchSize) * 10);
     s.trainTargets_.resize(size_t(cfg.maxTrainBatchSize) * 16);
@@ -70,22 +116,26 @@ cynnl::Result<float> CpuNacSession::train(std::span<const NacQuery> q,
         std::copy(y.begin(), y.end(), trainTargets_.begin() + i * 16);
     }
     const auto n = static_cast<uint32_t>(q.size());
-    return network_.tryTrainStep(std::span<const float>(trainInputs_).first(size_t(n) * 10),
-                                 std::span<const float>(trainTargets_).first(size_t(n) * 16), n);
+    auto loss = network_.tryTrainStep(std::span<const float>(trainInputs_).first(size_t(n) * 10),
+                                      std::span<const float>(trainTargets_).first(size_t(n) * 16), n);
+    if (loss)
+        syncInference();
+    return loss;
 }
 cynnl::Status CpuNacSession::infer(std::span<const NacQuery> q, std::span<NacAcousticParams> out) {
     if (q.size() != out.size() || q.size() > config_.maxInferBatchSize)
         return error("Invalid inference batch size");
     const size_t chunk = workspace_.maxBatch();
+    const auto &net = weights_->latest(); // the same for every chunk
     for (size_t first = 0; first < q.size(); first += chunk) {
         const size_t n = std::min(chunk, q.size() - first);
         for (size_t i = 0; i < n; ++i) {
             auto x = prepareQuery(q[first + i], config_.bounds);
             std::copy(x.begin(), x.end(), inputs_.begin() + i * 10);
         }
-        auto st = network_.infer(std::span<const float>(inputs_).first(n * 10),
-                                 std::span<float>(outputs_).first(n * 16), static_cast<uint32_t>(n),
-                                 workspace_, true);
+        auto st =
+            net.infer(std::span<const float>(inputs_).first(n * 10), std::span<float>(outputs_).first(n * 16),
+                      static_cast<uint32_t>(n), workspace_, true);
         if (!st)
             return st;
         for (size_t i = 0; i < n; ++i)

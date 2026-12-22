@@ -71,8 +71,8 @@ et positions de sources connues par votre moteur.
 Il s’agit d’une boîte de transfert de paramètres préparés, pas d’une inférence
 neuronale pour de nouvelles positions. Depuis CyNNL 0.3,
 l’inférence du worker (`infer()`/`publish()`) n’alloue plus, mais elle utilise le
-pool de threads de CyNNL et lit des poids que l’entraînement modifie : gardez-la
-hors du thread audio.
+pool de threads de CyNNL : gardez-la hors du thread audio. Elle peut tourner pendant
+qu’un autre worker [entraîne la session](doc:cpu#concurrent).
 
 Le travail de copie est borné et proportionnel au nombre de sources, mais le
 système ou le processeur peut interrompre le callback. Mesurez votre délai audio

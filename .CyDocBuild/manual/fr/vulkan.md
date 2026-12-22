@@ -94,6 +94,8 @@ Quand **la fence de cette soumission** est signalée, appelez
 renvoie immédiatement `StatusCode::OutOfRange` ; un périphérique perdu renvoie
 `StatusCode::DeviceError`. Ne la réinitialisez pas avant consommation.
 La session CPU peut ensuite inférer et [publier les paramètres](doc:realtime#handoff).
+L’appel appartient au [côté entraînement](doc:cpu#concurrent) de cette session : un
+autre worker peut continuer à inférer, et reçoit les nouveaux poids à son lot suivant.
 
 Seuls les poids d’inférence sont importés. Les poids maîtres et l’historique de
 l’optimiseur CPU ne sont pas synchronisés pour reprendre l’entraînement CPU.

@@ -64,8 +64,27 @@ réussi. `infer(queries, output)` demande des spans de même taille, au plus
 `maxInferBatchSize`. Un lot vide est valide et ne fait rien. Les positions
 hors AABB sont ramenées à ses limites ; choisissez des bornes couvrant la scène.
 
-Ces méthodes s’exécutent sur un worker et peuvent allouer. Ne les appelez pas
-simultanément sur la même session, ni depuis le callback audio.
+Ces méthodes s’exécutent sur un worker : ne les appelez pas depuis le callback audio.
+
+### Entraîner et répondre en même temps {#concurrent}
+
+Un thread peut entraîner une session pendant qu’un autre l’interroge. Chaque côté a
+ses appels :
+
+| Côté | Appels |
+| --- | --- |
+| Entraînement | `train`, `save`, `network()`, `syncInference`, et le [readback EMA](doc:vulkan#ema) vers cette session |
+| Inférence | `infer`, `publish` |
+
+L’inférence lit sa propre copie des poids, remplacée à la fin de chaque pas
+d’apprentissage. Un lot est calculé avec les poids d’un seul pas, le plus récent
+quand le lot commence, et aucun côté n’attend l’autre. La session garde pour cela
+trois copies des poids d’inférence (841 Kio chacune en Desktop, 12 Kio en Lite).
+Deux threads ne doivent pas utiliser le même côté à la fois, et les deux doivent
+être arrêtés avant de déplacer ou de détruire la session.
+
+Si vous changez les poids vous-même par `network()`, appelez ensuite
+`syncInference()` : `infer()` garde les précédents jusque-là.
 
 ## Sauvegarder et charger {#files}
 
