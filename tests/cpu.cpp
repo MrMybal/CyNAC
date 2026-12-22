@@ -23,6 +23,16 @@
 // Global (not thread_local): CyNNL spreads CPU batches over its worker thread pool.
 std::atomic<bool> countAlloc{false};
 std::atomic<size_t> allocations{0};
+// Clang's ThreadSanitizer runtime defines these operators itself: allocations are not counted there.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define CYNAC_COUNT_ALLOCATIONS 0
+#endif
+#endif
+#ifndef CYNAC_COUNT_ALLOCATIONS
+#define CYNAC_COUNT_ALLOCATIONS 1
+#endif
+#if CYNAC_COUNT_ALLOCATIONS
 void *operator new(std::size_t n) {
     if (countAlloc)
         ++allocations;
@@ -59,6 +69,14 @@ void *operator new(std::size_t n, std::align_val_t a) {
         throw std::bad_alloc();
     return p;
 }
+// CyNNL's host allocator. AddressSanitizer would pair its own version with the delete below.
+void *operator new(std::size_t n, std::align_val_t a, const std::nothrow_t &) noexcept {
+    try {
+        return ::operator new(n, a);
+    } catch (const std::bad_alloc &) {
+        return nullptr;
+    }
+}
 void operator delete(void *p, std::align_val_t) noexcept {
 #ifdef _MSC_VER
     _aligned_free(p);
@@ -78,6 +96,7 @@ void operator delete(void *p, std::size_t, std::align_val_t a) noexcept {
 void operator delete[](void *p, std::size_t, std::align_val_t a) noexcept {
     ::operator delete(p, a);
 }
+#endif
 namespace {
 void check(bool b, const char *msg) {
     if (!b)
