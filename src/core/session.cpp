@@ -143,6 +143,16 @@ cynnl::Status CpuNacSession::infer(std::span<const NacQuery> q, std::span<NacAco
     }
     return {};
 }
+cynnl::Status CpuNacSession::infer(std::span<const NacQuery> q, std::span<NacAcousticParams> out,
+                                   std::span<uint8_t> outside) {
+    if (outside.size() != q.size())
+        return error("Invalid out-of-bounds report size");
+    if (auto st = infer(q, out); !st)
+        return st;
+    std::transform(q.begin(), q.end(), outside.begin(),
+                   [&](const NacQuery &one) { return uint8_t(outOfBounds(one, config_.bounds)); });
+    return {};
+}
 cynnl::Status CpuNacSession::publish(std::span<const NacQuery> q, LockFreeAcousticReader &r,
                                      uint64_t generation) {
     if (q.size() > r.capacity() || q.size() > config_.maxSources)

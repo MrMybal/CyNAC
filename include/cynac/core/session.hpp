@@ -21,6 +21,8 @@ class CpuNacSession {
     // Errors (nothing is updated): batch size, non-finite loss or gradients (CyNNL tryTrainStep).
     cynnl::Result<float> train(std::span<const NacQuery>, std::span<const NacAcousticParams>);
     cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>);
+    // Also sets outside[i] to 1 when query i is outOfBounds(), 0 otherwise. The answers are the same.
+    cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>, std::span<uint8_t> outside);
     cynnl::Status publish(std::span<const NacQuery>, LockFreeAcousticReader &, uint64_t generation);
     // Atomic replacement: written to a sibling temporary file, then renamed.
     cynnl::Status save(const std::filesystem::path &) const;

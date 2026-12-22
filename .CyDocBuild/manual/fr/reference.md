@@ -33,6 +33,8 @@ static cynnl::Result<CpuNacSession> create(const NacConfig&);
 cynnl::Result<float> train(std::span<const NacQuery>,
                           std::span<const NacAcousticParams>);
 cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>);
+cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>,
+                    std::span<uint8_t> outside);
 cynnl::Status publish(std::span<const NacQuery>, LockFreeAcousticReader&,
                       uint64_t generation);
 void syncInference() noexcept;
@@ -61,6 +63,8 @@ chemin de lecture appartient au callback audio. Voir le [contrat complet](doc:re
 - `validConfig(config)` : valider preset, bornes, capacités et taux supportés.
 - `networkConfig(config)` : construire la configuration CyNNL ; peut allouer.
 - `prepareQuery(query, bounds)` : fournir dix floats normalisés/dirigés.
+- `outOfBounds(query, bounds)` : vrai quand une position est hors des bornes apprises
+  ou non finie ; `nacOutOfBounds` dans `cynac.slang`.
 - `sanitize(params)` : fournir des paramètres physiques finis et bornés.
 - `packParams(params)` : fournir les seize valeurs normalisées d’entraînement.
 - `unpackParams(span<const float,16>)` : décoder une sortie du réseau.

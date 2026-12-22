@@ -60,8 +60,14 @@ loaded.
 `train(queries, targets)` requires equally sized spans within
 `maxTrainBatchSize` and returns a finite loss on successful normal operation.
 `infer(queries, output)` requires equally sized spans within
-`maxInferBatchSize`. Empty batches are valid no-ops. Queries outside the AABB
-clamp to its boundary; select bounds covering your actual scene.
+`maxInferBatchSize`. Empty batches are valid no-ops.
+
+Positions outside the AABB are moved to its nearest side, by `infer` as by `train`:
+select bounds covering your actual scene. `infer(queries, output, outside)` also
+fills one byte per query, 1 when the source or the listener was outside. The answer
+is then that of the side, not of the place: fade to a neutral acoustics of your own,
+or use another session. `outOfBounds(query, bounds)` gives the same report without a
+session, before `train`, `publish` or a GPU batch.
 
 These methods are worker-thread APIs: do not call them inside the audio callback.
 

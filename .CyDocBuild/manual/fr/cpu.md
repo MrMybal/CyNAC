@@ -61,8 +61,15 @@ l’acoustique : entraînez-le ou chargez un modèle.
 `train(queries, targets)` demande des spans de même taille, au plus
 `maxTrainBatchSize`, et fournit une perte finie en fonctionnement normal
 réussi. `infer(queries, output)` demande des spans de même taille, au plus
-`maxInferBatchSize`. Un lot vide est valide et ne fait rien. Les positions
-hors AABB sont ramenées à ses limites ; choisissez des bornes couvrant la scène.
+`maxInferBatchSize`. Un lot vide est valide et ne fait rien.
+
+Les positions hors de l’AABB sont ramenées à son bord le plus proche, par `infer`
+comme par `train` : choisissez des bornes couvrant la scène.
+`infer(queries, output, outside)` remplit aussi un octet par requête, à 1 quand la
+source ou l’auditeur était dehors. La réponse est alors celle du bord, pas celle du
+lieu : passez à une acoustique neutre de votre choix, ou à une autre session.
+`outOfBounds(query, bounds)` donne la même information sans session, avant `train`,
+`publish` ou un lot GPU.
 
 Ces méthodes s’exécutent sur un worker : ne les appelez pas depuis le callback audio.
 

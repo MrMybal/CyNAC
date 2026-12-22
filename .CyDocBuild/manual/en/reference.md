@@ -33,6 +33,8 @@ static cynnl::Result<CpuNacSession> create(const NacConfig&);
 cynnl::Result<float> train(std::span<const NacQuery>,
                           std::span<const NacAcousticParams>);
 cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>);
+cynnl::Status infer(std::span<const NacQuery>, std::span<NacAcousticParams>,
+                    std::span<uint8_t> outside);
 cynnl::Status publish(std::span<const NacQuery>, LockFreeAcousticReader&,
                       uint64_t generation);
 void syncInference() noexcept;
@@ -61,6 +63,8 @@ belongs in the audio callback. See the [complete contract](doc:realtime).
 - `validConfig(config)`: validate supported preset, bounds, capacities and rates.
 - `networkConfig(config)`: construct the CyNNL configuration; may allocate.
 - `prepareQuery(query, bounds)`: return the ten normalized/directed floats.
+- `outOfBounds(query, bounds)`: true when a position is outside the learned bounds or
+  not finite; `nacOutOfBounds` in `cynac.slang`.
 - `sanitize(params)`: return finite, bounded physical parameters.
 - `packParams(params)`: return sixteen normalized training values.
 - `unpackParams(span<const float,16>)`: decode a network output.

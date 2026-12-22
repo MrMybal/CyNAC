@@ -89,6 +89,14 @@ std::array<float, 10> prepareQuery(const NacQuery &q, const Aabb &a) noexcept {
             v.y,
             v.z};
 }
+bool outOfBounds(const NacQuery &q, const Aabb &a) noexcept {
+    // Written so that NaN is outside.
+    auto inside = [&](Vec3 p) {
+        return p.x >= a.min.x && p.x <= a.max.x && p.y >= a.min.y && p.y <= a.max.y && p.z >= a.min.z &&
+               p.z <= a.max.z;
+    };
+    return !inside(q.sourcePos) || !inside(q.listenerPos);
+}
 std::array<float, 16> packParams(const NacAcousticParams &raw) noexcept {
     auto p = sanitize(raw);
     std::array<float, 16> v{};

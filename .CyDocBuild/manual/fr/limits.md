@@ -62,7 +62,7 @@ encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
 | Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille (ou utiliser le `read` qui renvoie le nombre), capacité et propriété SPSC |
 | Readback non prêt | Interroger la fence de la soumission sur un worker ; ne pas bloquer l’audio |
 | Arène de descripteurs épuisée | Définir `maxFramesInFlight` et appeler `beginFrame(slot)` une fois la frame de ce slot terminée |
-| Acoustique inattendue | Vérifier unités, AABB, couverture d’apprentissage, poids et rayons tardifs manquants |
+| Acoustique inattendue | Vérifier unités, AABB ([`outOfBounds`](doc:cpu#train)), couverture d’apprentissage, poids et rayons tardifs manquants |
 | Clics de réverbération | Lisser les coefficients DSP et ne pas appeler les API worker dans l’audio |
 
 L’[API publique](doc:reference) et le [contrat Vulkan](doc:vulkan) définissent

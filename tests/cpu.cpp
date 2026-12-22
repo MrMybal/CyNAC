@@ -566,6 +566,31 @@ void neural() {
         check(allocations == 0, "worker inference allocated");
 #endif
     }
+    {
+        // Audit B4: outside the learned box, the answer is that of its nearest side; the caller is told.
+        const Aabb &box = cfg.bounds;
+        const Vec3 inside = (box.min + box.max) * .5f, wall{box.max.x, inside.y, inside.z},
+                   beyond{box.max.x + 50, inside.y, inside.z}, nowhere{NAN, inside.y, inside.z};
+        const std::array<NacQuery, 6> asked{{{inside, inside},
+                                             {inside, wall},
+                                             {inside, beyond},
+                                             {beyond, inside},
+                                             {box.min, box.max},
+                                             {inside, nowhere}}};
+        const std::array<uint8_t, 6> expected{0, 0, 1, 1, 0, 1};
+        check(prepareQuery(asked[1], box)[3] == prepareQuery(asked[2], box)[3],
+              "outside is clamped to the wall");
+        std::array<NacAcousticParams, 6> plain{}, flagged{};
+        std::array<uint8_t, 6> outside{9, 9, 9, 9, 9, 9};
+        check(s.infer(asked, plain).ok() && s.infer(asked, flagged, outside).ok(), "infer outside the box");
+        check(outside == expected, "positions outside the learned box are not reported");
+        check(std::memcmp(&plain, &flagged, sizeof(plain)) == 0, "the report changes the answers");
+        for (size_t i = 0; i < asked.size(); ++i)
+            check(outOfBounds(asked[i], box) == (expected[i] != 0), "outOfBounds");
+        for (auto &p : flagged)
+            physical(p);
+        check(!s.infer(asked, flagged, std::span(outside).first(5)).ok(), "reject a short report");
+    }
     check(out[0].rt60[2] > out[8].rt60[2] * 2, "learned material distinction");
     for (auto &p : out)
         physical(p);

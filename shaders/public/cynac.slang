@@ -19,6 +19,11 @@ float3 nacNormalize(float3 x) {
 float nacBound(float x, float lo, float hi, float fallback = 0) {
     return clamp(nacFinite(x, fallback), lo, hi);
 }
+// Same as outOfBounds() (types.hpp): the network then answers for the nearest side of its bounds.
+bool nacOutOfBounds(float3 source, float3 listener, float3 boundsMin, float3 boundsMax) {
+    return !(all(isfinite(source)) && all(isfinite(listener)) && all(source >= boundsMin) &&
+             all(source <= boundsMax) && all(listener >= boundsMin) && all(listener <= boundsMax));
+}
 float nacPack(float x, uint index) {
     if (index < 4)
         return nacBound(x, 0, 1);

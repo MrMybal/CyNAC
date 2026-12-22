@@ -58,7 +58,7 @@ validation. GPU FP16 results use tolerances rather than bitwise CPU parity.
 | Reader returns false | Keep the prior batch; check count (or use the counting `read`), capacity and SPSC ownership |
 | Readback not ready | Poll the matching submitted fence on a worker; do not block audio |
 | Descriptor arena exhausted | Set `maxFramesInFlight` and call `beginFrame(slot)` once the slot's frame has completed |
-| Unexpected acoustics | Check units, AABB, training coverage, ray weights and missing late rays |
+| Unexpected acoustics | Check units, AABB ([`outOfBounds`](doc:cpu#train)), training coverage, ray weights and missing late rays |
 | Reverb clicks | Smooth consuming DSP coefficients and avoid invoking worker APIs in audio |
 
 The [public API](doc:reference) and [Vulkan contract](doc:vulkan) define ownership

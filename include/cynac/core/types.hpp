@@ -88,7 +88,11 @@ struct ResolveConfig {
 [[nodiscard]] Bands reflectedEnergy(Bands, const NacMaterialAbsorption &) noexcept;
 [[nodiscard]] Bands sabineRt60(float volume, float surface, const NacMaterialAbsorption &) noexcept;
 [[nodiscard]] NacAcousticParams sanitize(NacAcousticParams) noexcept;
+// Positions outside the bounds are moved to their nearest side: see outOfBounds().
 [[nodiscard]] std::array<float, 10> prepareQuery(const NacQuery &, const Aabb &) noexcept;
+// True when the source or the listener is outside the learned bounds, or not finite. The network then
+// answers for the nearest side of the bounds, which may have nothing to do with the place.
+[[nodiscard]] bool outOfBounds(const NacQuery &, const Aabb &) noexcept;
 [[nodiscard]] std::array<float, 16> packParams(const NacAcousticParams &) noexcept;
 [[nodiscard]] NacAcousticParams unpackParams(std::span<const float, 16>) noexcept;
 } // namespace cynac
