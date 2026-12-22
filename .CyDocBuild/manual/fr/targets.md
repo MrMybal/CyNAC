@@ -24,15 +24,23 @@ trajets partant d’une source se partagent 4π.
 
 `resolveAcousticTargets(rays, config)` additionne transmission directe et
 énergie wet réfléchie. Il construit un histogramme fixe de 128 cases, intègre
-une EDC de Schroeder et ajuste la zone -5 à -35 dB pour chaque bande RT60.
-Des données vides ou insuffisantes ramènent RT60 à 0,05 seconde.
+une EDC de Schroeder et ajuste la zone -5 à -35 dB pour chaque bande RT60. Les
+cases s’élargissent avec le temps, pour que les décroissances les plus courtes aient
+elles aussi plusieurs points. Avec moins de trois points dans cette zone, RT60 vient
+du délai moyen des réflexions, 13,8 fois plus petit dans une décroissance. Sans
+aucune réflexion, il vaut 0,05 seconde.
 
-La fenêtre par défaut est 4000 ms ; l’énergie par rayon est plafonnée à 100.
+`maxDelayMs` est la longueur de l’histogramme, 4000 ms par défaut. Elle ne coupe
+rien : le son qui arrive plus tard compte dans l’énergie wet, et son délai moyen
+prolonge la courbe. Si vos propres rayons s’arrêtent avec la fenêtre alors que la
+pièce résonne encore, la fin manquante est estimée pour ajuster RT60, mais pas
+ajoutée à `wetDb`. Les réflexions après 16 secondes sont ignorées.
+
+L’énergie par rayon est plafonnée à 100.
 Les délais invalides sont ignorés, les énergies négatives/non finies retirées et
 les sorties finales bornées. Il s’agit d’un filtrage des valeurs finies et d’un
 plafonnement des contributions, pas d’un détecteur statistique d’aberrations.
-Des trajets rares ou des décroissances tronquées à plusieurs pentes influencent
-RT60. Augmentez `maxDelayMs` si une fenêtre d’impulsion plus longue est pertinente.
+Des trajets rares ou des décroissances tronquées à plusieurs pentes influencent RT60.
 
 L’énergie directe et réfléchie arrivant dans les premières 80 ms contribue à
 la direction d’arrivée. Seule l’énergie réfléchie de cette fenêtre contribue au
@@ -78,8 +86,7 @@ d’échantillons réfléchis étalés jusqu’à -60 dB ; le champ étant alors
 rebond, et rien n’est ajouté quand tous les trajets ont quitté la scène.
 
 Le résultat suit les murs, pas `maxBounces` : dans une boîte de 10 × 8 × 4 m, RT60
-reste à 2 % d’Eyring pour le béton à 2 et 8 kHz et pour le bois, avec 4 ou 16
-rebonds. Plus de rebonds décrivent mieux les premières réflexions, et comptent quand
+reste à 2 % d’Eyring pour le béton et le bois, avec 4 ou 16 rebonds. Plus de rebonds décrivent mieux les premières réflexions, et comptent quand
 l’absorption est très inégale ou que des pièces communiquent : la formule suppose un
 seul volume bien mélangé.
 

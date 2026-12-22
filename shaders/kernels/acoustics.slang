@@ -77,22 +77,66 @@ void PackAcousticParams(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
     for (uint k = 0; k < 3; ++k)
         storeFloat(i * 16 + 12 + k, d[k]);
 }
+// Decay curve of resolveAcousticTargets (src/core/acoustics.cpp), same operations in the same order.
+static const int kEdcBins = 128, kEdcExtended = 512;
+static const float kLongestDelayMs = 16000, kDecay60 = 13.81551056, kLongestRt60 = 8;
+float edcEdge(int i, float window) {
+    return window * float(i * i) * (1.0 / float(kEdcBins * kEdcBins));
+}
+int edcBin(float delay, float window) {
+    int i = min(int(sqrt(delay / window) * float(kEdcBins)), kEdcBins - 1);
+    if (delay < edcEdge(i, window))
+        --i;
+    else if (i < kEdcBins - 1 && delay >= edcEdge(i + 1, window))
+        ++i;
+    return i;
+}
+float cutDecayRate(float mean, float span) {
+    float low = min(kDecay60 / (kLongestRt60 * 1000) * span, 32.0), high = 32;
+    if (mean * high <= span)
+        return 1 / max(mean, 1e-3);
+    for (int k = 0; k < 24; ++k) {
+        float x = .5 * (low + high);
+        if (1 / x - 1 / (exp(x) - 1) > mean / span)
+            low = x;
+        else
+            high = x;
+    }
+    return high / span;
+}
+struct EdcLine {
+    float sum, sx, sy, sxx, sxy;
+    int points;
+    [mutating] void add(int i, float window, float db) {
+        if (db > -5 || db < -35)
+            return;
+        float t = edcEdge(i, window) * .001, w = float(2 * i + 1);
+        sum += w;
+        sx += w * t;
+        sy += w * db;
+        sxx += w * t * t;
+        sxy += w * t * db;
+        ++points;
+    }
+};
 // One 64-thread workgroup per query. Rays are staged 64 at a time in groupshared memory; each
 // histogram bin and each scalar sum has a single owner thread that adds the staged rays in ray
 // order, so every sum keeps the CPU summation order (resolveAcousticTargets parity).
 groupshared float4 tileEnergy[64];
 groupshared float4 tileDirection[64]; // xyz: normalized arrival direction, w: delay (ms)
 groupshared float tileWeight[64];
-groupshared uint tileInfo[64]; // bit 0: valid, bit 1: direct, bits 8+: histogram bin
+groupshared uint tileInfo[64]; // bit 0: valid, bit 1: direct, bit 2: after the window, bits 8+: histogram bin
 groupshared float4 sharedHistogram[128];
-groupshared float sharedSums[14]; // transmission[4], wet[4], direction[3], directWeight, earlySum, earlyWeight
+// transmission[4], wet[4], direction[3], directWeight, earlySum, earlyWeight, moment[4], late[4], lateMoment[4],
+// first reflection
+groupshared float sharedSums[27];
 [numthreads(64, 1, 1)] void ResolveAcousticTargets(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
     uint q = cynnlLinearGroupIndex(gid);
     if (q >= pc.count) // uniform across the workgroup
         return;
     uint lane = tid.x;
     float4 low = 0, high = 0; // bins lane and lane + 64
-    float sum = 0;            // lane < 14: sharedSums[lane]
+    float sum = lane == 26 ? kLongestDelayMs : 0; // lane < 27: sharedSums[lane]
     for (uint start = 0; start < pc.raysPerQuery; start += 64) {
         uint r = start + lane, info = 0;
         float4 energy = 0, direction = 0;
@@ -101,15 +145,16 @@ groupshared float sharedSums[14]; // transmission[4], wet[4], direction[3], dire
             uint base = (q * pc.raysPerQuery + r) * 9;
             float delay = loadFloat(base + 7);
             uint direct = inputData.Load((base + 8) * 4);
-            if (isfinite(delay) && delay >= 0 && delay <= pc.maxDelayMs) {
-                uint bin = min(uint(delay / pc.maxDelayMs * 128), 127u);
+            if (isfinite(delay) && delay >= 0 && (direct != 0 || delay <= kLongestDelayMs)) {
+                bool isLate = delay > pc.maxDelayMs;
+                uint bin = isLate ? 255u : uint(edcBin(delay, pc.maxDelayMs)); // 255: no owner
                 for (uint b = 0; b < 4; ++b) {
                     energy[b] = nacBound(loadFloat(base + b), 0, pc.energyCeiling);
                     weight += energy[b];
                 }
                 direction =
                     float4(nacNormalize(float3(loadFloat(base + 4), loadFloat(base + 5), loadFloat(base + 6))), delay);
-                info = 1u | (direct != 0 ? 2u : 0u) | (bin << 8);
+                info = 1u | (direct != 0 ? 2u : 0u) | (isLate ? 4u : 0u) | (bin << 8);
             }
         }
         GroupMemoryBarrierWithGroupSync(); // the previous tile has been consumed
@@ -123,7 +168,7 @@ groupshared float sharedSums[14]; // transmission[4], wet[4], direction[3], dire
             uint flags = tileInfo[k];
             if ((flags & 1u) == 0)
                 continue;
-            bool isDirect = (flags & 2u) != 0;
+            bool isDirect = (flags & 2u) != 0, isLate = (flags & 4u) != 0;
             uint bin = flags >> 8;
             if (!isDirect) {
                 if (bin == lane)
@@ -131,7 +176,7 @@ groupshared float sharedSums[14]; // transmission[4], wet[4], direction[3], dire
                 else if (bin == lane + 64)
                     high += tileEnergy[k];
             }
-            if (lane < 14) {
+            if (lane < 27) {
                 float delay = tileDirection[k].w, w = tileWeight[k];
                 bool portal = isDirect || delay <= 80, early = !isDirect && delay <= 80;
                 if (lane < 4) {
@@ -149,40 +194,69 @@ groupshared float sharedSums[14]; // transmission[4], wet[4], direction[3], dire
                 } else if (lane == 12) {
                     if (early)
                         sum += w * delay;
-                } else if (early)
-                    sum += w;
+                } else if (lane == 13) {
+                    if (early)
+                        sum += w;
+                } else if (isDirect) {
+                    continue;
+                } else if (lane < 18) {
+                    sum += tileEnergy[k][lane - 14] * delay;
+                } else if (lane < 22) {
+                    if (isLate)
+                        sum += tileEnergy[k][lane - 18];
+                } else if (lane < 26) {
+                    if (isLate)
+                        sum += tileEnergy[k][lane - 22] * (delay - pc.maxDelayMs);
+                } else if (w > 0)
+                    sum = min(sum, delay);
             }
         }
     }
     sharedHistogram[lane] = low;
     sharedHistogram[lane + 64] = high;
-    if (lane < 14)
+    if (lane < 27)
         sharedSums[lane] = sum;
     GroupMemoryBarrierWithGroupSync();
     if (lane < 4) {
         uint b = lane;
-        float total = sharedSums[4 + b], tail = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, num = 0, rt = .05;
-        for (int k = 127; k >= 0; --k) {
-            tail += sharedHistogram[k][b];
-            float db = 10 * log10(max(tail, 1e-30) / max(total, 1e-30));
-            if (db <= -5 && db >= -35 && total > 1e-8) {
-                float t = float(k) * pc.maxDelayMs / 128000;
-                sx += t;
-                sy += db;
-                sxx += t * t;
-                sxy += t * db;
-                num += 1;
+        float wet = sharedSums[4 + b], rt = .05;
+        if (wet > 1e-8) {
+            float window = pc.maxDelayMs, late = sharedSums[18 + b], first = sharedSums[26];
+            float mean = max(sharedSums[14 + b] / wet - first, 0), span = window - first;
+            float after = late, rate, afterRate;
+            if (after > 0) {
+                rate = 1 / max(mean, 1e-3);
+                afterRate = after / max(sharedSums[22 + b], 1e-3 * after);
+            } else {
+                rate = afterRate = cutDecayRate(mean, max(span, 1e-3));
+                float kept = min(exp(-rate * span), .5);
+                after = wet * kept / (1 - kept);
             }
-        }
-        float den = num * sxx - sx * sx;
-        if (num >= 3 && den > 1e-10) {
-            float slope = (num * sxy - sx * sy) / den;
-            if (slope < -.001)
-                rt = -60 / slope;
+            float total = late > 0 ? wet : wet + after;
+            EdcLine fit = {};
+            float afterDb = 10 * log10(max(after, 1e-30) / total);
+            for (int i = kEdcBins; i < kEdcExtended; ++i) {
+                float db = afterDb - 4.34294482 * afterRate * (edcEdge(i, window) - window);
+                if (db < -35)
+                    break;
+                fit.add(i, window, db);
+            }
+            float tail = after;
+            for (int k = kEdcBins - 1; k >= 0; --k) {
+                tail += sharedHistogram[k][b];
+                fit.add(k, window, 10 * log10(max(tail, 1e-30) / total));
+            }
+            rt = kDecay60 / (rate * 1000);
+            float den = fit.sum * fit.sxx - fit.sx * fit.sx;
+            if (fit.points >= 3 && den > 1e-10) {
+                float slope = (fit.sum * fit.sxy - fit.sx * fit.sy) / den;
+                if (slope < -.001)
+                    rt = -60 / slope;
+            }
         }
         storeFloat(q * 16 + b, nacBound(sharedSums[b], 0, 1));
         storeFloat(q * 16 + b + 4, nacBound(rt, .05, 8, .05));
-        storeFloat(q * 16 + b + 8, nacBound(10 * log10(max(total, 1e-8)), -80, 20, -80));
+        storeFloat(q * 16 + b + 8, nacBound(10 * log10(max(wet, 1e-8)), -80, 20, -80));
     } else if (lane == 4) {
         float3 dir = float3(sharedSums[8], sharedSums[9], sharedSums[10]) / max(sharedSums[11], 1e-20);
         float n = length(dir);
@@ -472,7 +546,6 @@ float3 sphereDirection(inout uint state) {
 }
 // Reverberation after the last traced bounce, one 64-thread workgroup per query. Runs after
 // TraceAcousticRays; mirrors extendTail in src/core/trace.cpp, where it is explained.
-static const float kDecay60 = 13.81551056;
 static const float kMinAbsorption = 1e-4;
 static const float kMaxTailMs = 16000;
 groupshared float4 tailTraced[64];

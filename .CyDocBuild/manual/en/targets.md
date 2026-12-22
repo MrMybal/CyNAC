@@ -23,14 +23,21 @@ Energies are relative to the direct sound at 1 m
 
 `resolveAcousticTargets(rays, config)` sums direct transmission and reflected
 wet energy. It builds a fixed 128-bin histogram, integrates a Schroeder EDC and
-fits its -5 to -35 dB region for each RT60 band. Empty or insufficient decay data
-falls back to 0.05 seconds.
+fits its -5 to -35 dB region for each RT60 band. The bins get wider with time, so
+that the shortest decays have several points too. When fewer than three points are
+in that region, RT60 comes from the mean delay of the reflections, 13.8 times
+smaller in a decay. No reflection at all gives 0.05 seconds.
 
-The default window is 4000 ms; per-ray energy is capped at 100. Invalid delays
+`maxDelayMs` is the length of the histogram, 4000 ms by default. It cuts nothing:
+sound that arrives later counts in the wet energy, and its mean delay continues the
+curve. If your own rays stop with the window while the room still rings, the
+missing end is estimated to fit RT60, but not added to `wetDb`. Reflections after
+16 seconds are ignored.
+
+Per-ray energy is capped at 100. Invalid delays
 are skipped, negative/non-finite energy is removed and final outputs are bounded.
 This is finite-value filtering and contribution clamping, not a statistical
 outlier detector. Sparse paths and truncated multi-slope decays affect RT60.
-Increase `maxDelayMs` when a longer impulse window is appropriate.
 
 All direct energy and reflected energy arriving within 80 ms contribute to arrival
 direction. Only reflected energy within that window contributes to early delay.
@@ -72,7 +79,7 @@ these samples have no arrival direction. At least two paths and one bounce are
 needed, and nothing is added when every path left the scene.
 
 The result follows the walls, not `maxBounces`: in a 10 × 8 × 4 m box, RT60 stays
-within 2% of Eyring for concrete at 2 and 8 kHz and for wood, with 4 or 16 bounces.
+within 2% of Eyring for concrete and wood, with 4 or 16 bounces.
 More bounces describe the first reflections better, and matter when absorption is
 very uneven or when rooms are coupled: the formula assumes a single well-mixed space.
 

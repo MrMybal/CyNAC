@@ -24,8 +24,8 @@ publish prepared parameters instead. Another thread may
 The model only approximates its training data. The reference scenes are diffuse
 geometric/analytical acoustics, not wave solvers. There is no general portal graph
 or wave diffraction algorithm. The directed network does not exactly enforce
-Helmholtz energy reciprocity. RT60 fitting is sensitive to sample density,
-histogram resolution and truncated decay windows.
+Helmholtz energy reciprocity. RT60 fitting is sensitive to sample density
+and to rays that stop before the sound has died.
 
 The tests compare the tracer with room acoustics: in five rectangular rooms, from
 50 to 6,000 m³, with even walls or a carpet on the floor, RT60 is within 6% of Sabine
@@ -58,7 +58,7 @@ validation. GPU FP16 results use tolerances rather than bitwise CPU parity.
 | Reader returns false | Keep the prior batch; check count (or use the counting `read`), capacity and SPSC ownership |
 | Readback not ready | Poll the matching submitted fence on a worker; do not block audio |
 | Descriptor arena exhausted | Set `maxFramesInFlight` and call `beginFrame(slot)` once the slot's frame has completed |
-| Unexpected acoustics | Check units, AABB, training coverage, ray weights and EDC window |
+| Unexpected acoustics | Check units, AABB, training coverage, ray weights and missing late rays |
 | Reverb clicks | Smooth consuming DSP coefficients and avoid invoking worker APIs in audio |
 
 The [public API](doc:reference) and [Vulkan contract](doc:vulkan) define ownership

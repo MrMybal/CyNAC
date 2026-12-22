@@ -68,6 +68,41 @@ void parity(VkHarness &h, cynac::NacPreset preset = cynac::NacPreset::Lite) {
         maxResolve = std::max(maxResolve, difference(expected[i], actual[i]));
     std::cout << "resolve packed max error=" << maxResolve << '\n';
     check(maxResolve < 2e-4f, "CPU/GPU resolve parity");
+    // Audit B3: perfect decays, cut by the window or going on after it, and a direct sound after it.
+    {
+        const std::array<float, 6> times{.06f, .12f, .5f, 2.f, 4.f, 7.5f};
+        constexpr uint32_t kSamples = 64000;
+        auto decays = h.buffer(times.size() * kSamples * sizeof(NacRaySample)),
+             resolved = h.buffer(times.size() * sizeof(NacAcousticParams));
+        float worstDecay = 0, maxDecay = 0;
+        for (float window : {500.f, 4000.f})
+            for (bool whole : {false, true}) {
+                std::vector<NacRaySample> all;
+                std::array<NacAcousticParams, times.size()> onCpu{}, onGpu{};
+                for (size_t i = 0; i < times.size(); ++i) {
+                    auto one = decayFixture(times[i], whole ? 16000 : window);
+                    one.resize(kSamples);
+                    one.back() = {{.5f, .5f, .5f, .5f}, {0, 1, 0}, window + 100, 1};
+                    onCpu[i] = resolveAcousticTargets(one, {window, 100});
+                    all.insert(all.end(), one.begin(), one.end());
+                }
+                requireVk(decays.uploadHost(all.data(), all.size() * sizeof(NacRaySample)));
+                h.run([&](VkCommandBuffer cmd) {
+                    requireVk(gpu.recordResolve(cmd, decays.slice(), resolved.slice(), uint32_t(times.size()),
+                                                kSamples, {window, 100}));
+                });
+                requireVk(resolved.downloadHost(onGpu.data(), sizeof(onGpu)));
+                for (size_t i = 0; i < times.size(); ++i) {
+                    maxDecay = std::max(maxDecay, difference(onCpu[i], onGpu[i]));
+                    worstDecay = std::max(worstDecay, std::fabs(onGpu[i].rt60[1] / times[i] - 1));
+                    check(onGpu[i].transmission[0] == .5f, "the window cuts the direct sound on the GPU");
+                }
+            }
+        std::cout << "GPU perfect decays: RT60 worst error " << worstDecay * 100
+                  << "%, packed difference with the CPU " << maxDecay << '\n';
+        check(worstDecay < .02f, "GPU RT60 of a perfect decay");
+        check(maxDecay < 2e-4f, "CPU/GPU decay parity");
+    }
     h.run([&](VkCommandBuffer cmd) { requireVk(gpu.recordInfer(cmd, qbuf.slice(), pbuf.slice(), n)); });
     requireVk(pbuf.downloadHost(actual.data(), sizeof(actual)));
     requireVk(cpu.infer(queries, pred));

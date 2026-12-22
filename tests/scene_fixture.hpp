@@ -28,6 +28,15 @@ inline std::vector<cynac::NacTriangle> roomFixture(uint32_t k) {
     return tris;
 }
 // Closed empty box of a single material (12 triangles): the room Sabine's and Eyring's formulas describe.
+// A perfect decay, one reflected sample every quarter of a millisecond until `end`.
+inline std::vector<cynac::NacRaySample> decayFixture(float rt60, float end) {
+    std::vector<cynac::NacRaySample> rays(size_t(end * 4));
+    for (size_t i = 0; i < rays.size(); ++i) {
+        rays[i].delayMs = (float(i) + .5f) * .25f;
+        rays[i].energy.fill(.01f * std::exp(-.01381551056f * rays[i].delayMs / rt60));
+    }
+    return rays;
+}
 inline std::vector<cynac::NacTriangle> boxFixture(cynac::Vec3 size, cynac::NacMaterialAbsorption m) {
     using namespace cynac;
     std::vector<NacTriangle> tris;

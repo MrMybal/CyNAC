@@ -115,20 +115,53 @@ NacAcousticParams unpackParams(std::span<const float, 16> v) noexcept {
     p.earlyDelayMs = bound(v[15], 0, 1) * 250;
     return sanitize(p);
 }
+namespace {
+// Schroeder decay curve. The bins get wider with time, as (i / 128)^2: 0.2 ms at the start of a 4 s window
+// and 62 ms at its end, so that the shortest decays have several points too.
+constexpr int kEdcBins = 128, kEdcExtended = 512;
+constexpr float kLongestDelayMs = 16000; // later reflections are not sound any more
+constexpr float kDecay60 = 13.81551056f; // ln(10^6): -60 dB
+constexpr float kLongestRt60 = 8;
+// Multiplications only: the same edges on the CPU and the GPU, whatever the square root rounds to.
+float edcEdge(int i, float window) {
+    return window * float(i * i) * (1.f / float(kEdcBins * kEdcBins));
+}
+int edcBin(float delay, float window) {
+    int i = std::min(int(std::sqrt(delay / window) * float(kEdcBins)), kEdcBins - 1);
+    if (delay < edcEdge(i, window))
+        --i;
+    else if (i < kEdcBins - 1 && delay >= edcEdge(i + 1, window))
+        ++i;
+    return i;
+}
+// Rate (1/ms) of an exponential decay cut after `span` ms, from the mean delay it is left with:
+// mean = 1/r - span / (exp(r span) - 1). Not slower than the longest RT60.
+float cutDecayRate(float mean, float span) {
+    float low = std::min(kDecay60 / (kLongestRt60 * 1000) * span, 32.f), high = 32;
+    if (mean * high <= span)
+        return 1 / std::max(mean, 1e-3f); // over long before the cut
+    for (int k = 0; k < 24; ++k) {
+        const float x = .5f * (low + high);
+        (1 / x - 1 / (std::exp(x) - 1) > mean / span ? low : high) = x;
+    }
+    return high / span;
+}
+} // namespace
 NacAcousticParams resolveAcousticTargets(std::span<const NacRaySample> rays, ResolveConfig cfg) noexcept {
     NacAcousticParams p;
     p.transmission = {0, 0, 0, 0};
-    std::array<Bands, 128> histogram{};
-    Bands wet{};
+    std::array<Bands, kEdcBins> histogram{};
+    Bands wet{}, moment{}, late{}, lateMoment{}; // moments: energy times delay, from the window's end if late
     Vec3 direction{};
-    float directWeight = 0, earlySum = 0, earlyWeight = 0;
-    float duration = bound(cfg.maxDelayMs, 1, 16000, 4000),
-          ceiling = bound(cfg.energyCeiling, .001f, 1e6f, 100);
+    float directWeight = 0, earlySum = 0, earlyWeight = 0, first = kLongestDelayMs;
+    const float window = bound(cfg.maxDelayMs, 1, 16000, 4000),
+                ceiling = bound(cfg.energyCeiling, .001f, 1e6f, 100);
     for (auto &ray : rays) {
-        if (!std::isfinite(ray.delayMs) || ray.delayMs < 0 || ray.delayMs > duration)
+        if (!std::isfinite(ray.delayMs) || ray.delayMs < 0 || (!ray.direct && ray.delayMs > kLongestDelayMs))
             continue;
+        const bool isLate = ray.delayMs > window;
         float weight = 0;
-        size_t bin = std::min(size_t(ray.delayMs / duration * 128), size_t(127));
+        const size_t bin = isLate ? 0 : size_t(edcBin(ray.delayMs, window));
         for (size_t b = 0; b < 4; ++b) {
             float e = bound(ray.energy[b], 0, ceiling);
             weight += e;
@@ -136,7 +169,12 @@ NacAcousticParams resolveAcousticTargets(std::span<const NacRaySample> rays, Res
                 p.transmission[b] += e;
             else {
                 wet[b] += e;
-                histogram[bin][b] += e;
+                moment[b] += e * ray.delayMs;
+                if (isLate) {
+                    late[b] += e;
+                    lateMoment[b] += e * (ray.delayMs - window);
+                } else
+                    histogram[bin][b] += e;
             }
         }
         if (ray.direct || ray.delayMs <= 80) {
@@ -147,27 +185,60 @@ NacAcousticParams resolveAcousticTargets(std::span<const NacRaySample> rays, Res
             earlySum += weight * ray.delayMs;
             earlyWeight += weight;
         }
+        if (!ray.direct && weight > 0)
+            first = std::min(first, ray.delayMs);
     }
     p.portalDir = direction * (1 / std::max(directWeight, 1e-20f));
     p.earlyDelayMs = earlyWeight > 0 ? earlySum / earlyWeight : 0;
     for (size_t b = 0; b < 4; ++b) {
         p.wetDb[b] = 10 * std::log10(std::max(wet[b], 1e-8f));
-        float total = wet[b], tail = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, n = 0;
-        for (int i = 127; i >= 0; --i) {
-            tail += histogram[size_t(i)][b];
-            float db = 10 * std::log10(std::max(tail, 1e-30f) / std::max(total, 1e-30f));
-            if (db <= -5 && db >= -35 && total > 1e-8f) {
-                float t = float(i) * duration / 128000;
-                sx += t;
-                sy += db;
-                sxx += t * t;
-                sxy += t * db;
-                n += 1;
-            }
+        if (!(wet[b] > 1e-8f)) {
+            p.rt60[b] = .05f;
+            continue;
         }
-        float den = n * sxx - sx * sx;
-        if (n >= 3 && den > 1e-10f) {
-            float slope = (n * sxy - sx * sy) / den;
+        // What is left when the window ends, and its rate: measured if samples follow, or else estimated.
+        const float mean = std::max(moment[b] / wet[b] - first, 0.f), span = window - first;
+        float after = late[b], rate, afterRate;
+        if (after > 0) {
+            rate = 1 / std::max(mean, 1e-3f);
+            afterRate = after / std::max(lateMoment[b], 1e-3f * after);
+        } else {
+            rate = afterRate = cutDecayRate(mean, std::max(span, 1e-3f));
+            const float kept = std::min(std::exp(-rate * span), .5f); // never more than what was heard
+            after = wet[b] * kept / (1 - kept);
+        }
+        const float total = late[b] > 0 ? wet[b] : wet[b] + after;
+        // Line through the curve between -5 and -35 dB, each point weighted by the width of its bin.
+        float sum = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        int points = 0;
+        auto add = [&](int i, float db) {
+            if (db > -5 || db < -35)
+                return;
+            const float t = edcEdge(i, window) * .001f, w = float(2 * i + 1);
+            sum += w;
+            sx += w * t;
+            sy += w * db;
+            sxx += w * t * t;
+            sxy += w * t * db;
+            ++points;
+        };
+        const float afterDb = 10 * std::log10(std::max(after, 1e-30f) / total);
+        for (int i = kEdcBins; i < kEdcExtended; ++i) {
+            const float db = afterDb - 4.34294482f * afterRate * (edcEdge(i, window) - window);
+            if (db < -35)
+                break;
+            add(i, db);
+        }
+        float tail = after;
+        for (int i = kEdcBins - 1; i >= 0; --i) {
+            tail += histogram[size_t(i)][b];
+            add(i, 10 * std::log10(std::max(tail, 1e-30f) / total));
+        }
+        // Too few points, or a curve that does not go down: a decay has its mean delay at RT60 / 13.8.
+        p.rt60[b] = kDecay60 / (rate * 1000);
+        const float den = sum * sxx - sx * sx;
+        if (points >= 3 && den > 1e-10f) {
+            const float slope = (sum * sxy - sx * sy) / den;
             if (slope < -.001f)
                 p.rt60[b] = -60 / slope;
         }

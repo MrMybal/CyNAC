@@ -80,7 +80,8 @@ struct NacRaySample {
 };
 static_assert(sizeof(NacRaySample) == 36);
 struct ResolveConfig {
-    float maxDelayMs = 4000, energyCeiling = 100;
+    float maxDelayMs = 4000;   // length of the decay histogram, [1,16000]; later sound is not dropped
+    float energyCeiling = 100; // per sample and band
 };
 [[nodiscard]] bool validConfig(const NacConfig &) noexcept;
 [[nodiscard]] cynnl::NetworkConfig networkConfig(const NacConfig &);

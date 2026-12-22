@@ -25,8 +25,8 @@ Le modèle approxime ses cibles d’entraînement. Les scènes de référence
 utilisent une acoustique géométrique/analytique diffuse, pas un solveur d’ondes.
 Il n’existe pas d’algorithme général de graphe de portails ou de diffraction
 ondulatoire. Le réseau dirigé n’impose pas exactement la réciprocité énergétique
-de Helmholtz. L’ajustement RT60 dépend de la densité de rayons, de la résolution
-de l’histogramme et de la troncature des fenêtres de décroissance.
+de Helmholtz. L’ajustement RT60 dépend de la densité de rayons et souffre de
+rayons qui s’arrêtent avant que le son soit éteint.
 
 Les tests comparent le traceur à l’acoustique des salles : dans cinq pièces
 rectangulaires de 50 à 6 000 m³, aux murs uniformes ou avec un tapis au sol, RT60 est à
@@ -62,7 +62,7 @@ encore une validation sur cible. Le GPU FP16 utilise des tolérances, pas une
 | Le lecteur renvoie false | Garder l’ancien lot ; vérifier taille (ou utiliser le `read` qui renvoie le nombre), capacité et propriété SPSC |
 | Readback non prêt | Interroger la fence de la soumission sur un worker ; ne pas bloquer l’audio |
 | Arène de descripteurs épuisée | Définir `maxFramesInFlight` et appeler `beginFrame(slot)` une fois la frame de ce slot terminée |
-| Acoustique inattendue | Vérifier unités, AABB, couverture d’apprentissage, poids et fenêtre EDC |
+| Acoustique inattendue | Vérifier unités, AABB, couverture d’apprentissage, poids et rayons tardifs manquants |
 | Clics de réverbération | Lisser les coefficients DSP et ne pas appeler les API worker dans l’audio |
 
 L’[API publique](doc:reference) et le [contrat Vulkan](doc:vulkan) définissent

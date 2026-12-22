@@ -242,6 +242,48 @@ void bvh() {
               << fastUs / 4000 << " ms\n";
 }
 // Audit B1: how long a box rings depends on its walls, not on how many bounces are traced.
+// Audit B3: perfect decays, from shorter than a bin of the histogram to longer than its window. The samples
+// stop with the window, or go on until the sound has died.
+void decay() {
+    using namespace cynac;
+    float worst = 0, worstLevel = 0;
+    for (float window : {500.f, 4000.f, 16000.f})
+        for (bool whole : {false, true}) {
+            std::cout << "window " << window << (whole ? " ms, whole decay:" : " ms, cut decay:");
+            for (float rt60 : {.06f, .08f, .12f, .16f, .2f, .5f, 1.2f, 2.f, 4.f, 6.f, 7.5f}) {
+                const auto rays = decayFixture(rt60, whole ? 16000 : window);
+                auto p = resolveAcousticTargets(rays, {window, 100});
+                float total = 0;
+                for (auto &ray : rays)
+                    total += ray.energy[1];
+                std::cout << ' ' << rt60 << "->" << p.rt60[1];
+                worst = std::max(worst, std::fabs(p.rt60[1] / rt60 - 1));
+                worstLevel = std::max(worstLevel, std::fabs(p.wetDb[1] - 10 * std::log10(total)));
+            }
+            std::cout << '\n';
+        }
+    std::cout << "perfect decays: RT60 worst error " << worst * 100 << "%, level " << worstLevel << " dB\n";
+    // The direct sound of a far source arrives after a short window.
+    NacRaySample far;
+    far.energy = {1, 1, 1, 1};
+    far.arrivalDir = {1, 0, 0};
+    far.delayMs = 600;
+    far.direct = 1;
+    const auto distant = resolveAcousticTargets(std::span(&far, 1), {500, 100});
+    std::cout << "source at 206 m, 500 ms window: transmission " << distant.transmission[0] << '\n';
+    check(worst < .02f, "RT60 of a perfect decay");
+    check(worstLevel < .01f, "the window cuts the reverberant energy");
+    check(distant.transmission[0] == 1 && distant.portalDir.x == 1, "the window cuts the direct sound");
+    // Too few samples to draw a decay: finite and bounded, whatever they are.
+    for (float delay : {0.f, 20.f, 499.f, 501.f, 15999.f, 1e30f})
+        for (float gap : {0.f, 1.f, 300.f}) {
+            std::array<NacRaySample, 2> two{};
+            two[0].energy = two[1].energy = {1, 1, 1, 1};
+            two[0].delayMs = delay;
+            two[1].delayMs = delay + gap;
+            physical(resolveAcousticTargets(two, {500, 100}));
+        }
+}
 void reverberation() {
     using namespace cynac;
     const Vec3 size{10, 8, 4};
@@ -253,7 +295,7 @@ void reverberation() {
     } rooms[]{{"concrete", NacMaterialAbsorption::concrete()},
               {"wood", NacMaterialAbsorption::wood()},
               {"absorbing", {{.2f, .3f, .4f, .5f}}}};
-    float worst = 0, worstLevel = 0;
+    float worst = 0, worstLevel = 0, worstWindow = 0;
     for (auto &room : rooms) {
         auto built = NacAcousticScene::build(boxFixture(size, room.material));
         check(built.ok(), "box build");
@@ -274,6 +316,12 @@ void reverberation() {
             }
             // Audit B2: relative to the direct sound at 1 m, a diffuse field holds 16 pi / A, or 312 T / V.
             // It fades with the distance to the source, exp(-0.04 r / T): Barron's revised theory.
+            // Audit B3: a window shorter than the decay (500 ms in Cyngine) gives the same room.
+            const auto shortWindow = resolveAcousticTargets(rays, {500, 100});
+            for (size_t b = 0; b < 4; ++b) {
+                worstWindow = std::max(worstWindow, std::fabs(shortWindow.rt60[b] / p.rt60[b] - 1));
+                worstWindow = std::max(worstWindow, std::fabs(shortWindow.wetDb[b] - p.wetDb[b]));
+            }
             std::cout << ", wet dB traced/Barron:";
             for (size_t b = 0; b < 4; ++b) {
                 const float t = .161f * volume / (-surface * std::log(1 - room.material.absorption[b])),
@@ -286,9 +334,11 @@ void reverberation() {
             std::cout << '\n';
         }
     }
-    std::cout << "box RT60 worst error " << worst * 100 << "%, level " << worstLevel << " dB\n";
+    std::cout << "box RT60 worst error " << worst * 100 << "%, level " << worstLevel << " dB; 500 ms window "
+              << worstWindow * 100 << "%\n";
     check(worst < .15f, "box RT60 does not follow its walls (Eyring)");
     check(worstLevel < 1, "box reverberant level is not relative to the direct sound at 1 m");
+    check(worstWindow < .05f, "the room changes with the window");
 }
 // Audit A3: rectangular rooms against Sabine's formula, from the rays to what the network answers. The
 // resolver alone is exact on a perfect decay: only a real room shows what the tracer gets wrong.
@@ -737,6 +787,7 @@ int main(int argc, char **argv) {
         };
         run("--acoustics", acoustics);
         run("--bvh", bvh);
+        run("--decay", decay);
         run("--reverberation", reverberation);
         run("--sabine", sabine);
         run("--mailbox", mailbox);
