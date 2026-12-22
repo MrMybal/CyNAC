@@ -221,6 +221,43 @@ void bvh() {
     std::cout << "trace " << mesh.size() << " triangles: brute force " << bruteUs / 4000 << " ms, BVH "
               << fastUs / 4000 << " ms\n";
 }
+// Audit B1: how long a box rings depends on its walls, not on how many bounces are traced.
+void reverberation() {
+    using namespace cynac;
+    const Vec3 size{10, 8, 4};
+    const float volume = 320, surface = 304;
+    const NacQuery q{{2, 2, 1.5f}, {7, 5, 1.5f}};
+    struct {
+        const char *name;
+        NacMaterialAbsorption material;
+    } rooms[]{{"concrete", NacMaterialAbsorption::concrete()},
+              {"wood", NacMaterialAbsorption::wood()},
+              {"absorbing", {{.2f, .3f, .4f, .5f}}}};
+    float worst = 0;
+    for (auto &room : rooms) {
+        auto built = NacAcousticScene::build(boxFixture(size, room.material));
+        check(built.ok(), "box build");
+        for (uint32_t bounces : {4u, 16u}) {
+            TraceConfig tc;
+            tc.paths = 2048;
+            tc.maxBounces = bounces;
+            std::vector<NacRaySample> rays(size_t(tc.paths) * (bounces + 1));
+            check(traceAcousticRays(q, built.value(), rays, tc).ok(), "box trace");
+            auto p = resolveAcousticTargets(rays);
+            std::cout << room.name << ", " << bounces << " bounces, RT60 traced/Eyring:";
+            for (size_t b = 0; b < 4; ++b) {
+                // Eyring is Sabine with -ln(1 - a) for a: the same below a = 0.1, exact for a dead room.
+                const float eyring = std::clamp(
+                    .161f * volume / (-surface * std::log(1 - room.material.absorption[b])), .05f, 8.f);
+                std::cout << ' ' << p.rt60[b] << '/' << eyring;
+                worst = std::max(worst, std::fabs(p.rt60[b] / eyring - 1));
+            }
+            std::cout << '\n';
+        }
+    }
+    std::cout << "box RT60 worst error " << worst * 100 << "%\n";
+    check(worst < .15f, "box RT60 does not follow its walls (Eyring)");
+}
 void mailbox() {
     using namespace cynac;
     LockFreeAcousticReader reader(64);
@@ -447,7 +484,8 @@ void dsp() {
 } // namespace
 int main(int argc, char **argv) {
     try {
-        // Optional single test (sanitizer jobs): --acoustics, --bvh, --mailbox, --neural, --dynamic, --dsp.
+        // Optional single test (sanitizer jobs): --acoustics, --bvh, --reverberation, --mailbox, --neural,
+        // --dynamic, --dsp.
         const std::string_view only = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
         bool matched = only.empty();
         auto run = [&](std::string_view name, void (*test)()) {
@@ -458,6 +496,7 @@ int main(int argc, char **argv) {
         };
         run("--acoustics", acoustics);
         run("--bvh", bvh);
+        run("--reverberation", reverberation);
         run("--mailbox", mailbox);
         run("--neural", neural);
         run("--dynamic", dynamic);

@@ -417,18 +417,32 @@ float3 sphereDirection(inout uint state) {
     }
     uint state = pathSeed(pc.seed, path);
     float3 origin = source, dir = sphereDirection(state);
-    float distance = 0;
-    float4 energy = 1;
+    float distance = 0, travelled = 0;
+    float4 energy = 1, absorbed = 0;
+    uint hits = 0, segments = 0;
     for (uint bounce = 0; bounce < bounces; ++bounce) {
         Hit h = intersectMesh(origin, dir, 100000);
-        if (h.index == pc.triangleCount)
+        bool counted = bounce > 0 || bounces == 1; // from wall to wall (WallStats in src/core/trace.cpp)
+        if (counted)
+            ++segments;
+        if (h.index == pc.triangleCount) {
+            if (counted)
+                absorbed += 1;
             break;
+        }
+        if (counted) {
+            ++hits;
+            travelled += h.t;
+        }
         float3 point = origin + dir * h.t;
         distance += h.t;
         for (uint b = 0; b < 4; ++b) {
             float absorption = nacBound(asfloat(sceneData.Load((h.index * 17 + 9 + b) * 4)), 0, 1, 1),
                   trans = nacBound(asfloat(sceneData.Load((h.index * 17 + 13 + b) * 4)), 0, 1);
-            energy[b] *= max(0.0, 1 - absorption - trans);
+            float r = max(0.0, 1 - absorption - trans);
+            energy[b] *= r;
+            if (counted)
+                absorbed[b] += 1 - r;
         }
         float3 delta = listener - point;
         float listenerDistance = length(delta);
@@ -445,5 +459,92 @@ float3 sphereDirection(inout uint state) {
         storeFloat(base + 7, (distance + listenerDistance) / 343 * 1000);
         dir = nacNormalize(h.normal + sphereDirection(state));
         origin = point + h.normal * .002;
+    }
+    // Slot 0 of the paths 1.. carries the statistics of the path until ExtendReverbTail writes the tail there.
+    if (path != 0) {
+        uint base = index * stride * 9;
+        for (uint b = 0; b < 4; ++b)
+            storeFloat(base + b, absorbed[b]);
+        storeFloat(base + 4, travelled);
+        storeFloat(base + 5, float(hits));
+        storeFloat(base + 6, float(segments));
+    }
+}
+// Reverberation after the last traced bounce, one 64-thread workgroup per query. Runs after
+// TraceAcousticRays; mirrors extendTail in src/core/trace.cpp, where it is explained.
+static const float kDecay60 = 13.81551056;
+static const float kMinAbsorption = 1e-4;
+static const float kMaxTailMs = 16000;
+groupshared float4 tailTraced[64];
+groupshared float4 tailAbsorbed[64];
+groupshared float4 tailPaths[64]; // metres between walls, hits, segments, sum of the last delays
+groupshared uint tailAlive[64];
+[numthreads(64, 1, 1)] void ExtendReverbTail(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
+    uint q = cynnlLinearGroupIndex(gid);
+    if (q >= pc.count) // uniform across the workgroup
+        return;
+    uint lane = tid.x, stride = pc.maxBounces + 1, strata = pc.raysPerQuery - 1, skipped = pc.maxBounces / 2,
+         first = q * pc.raysPerQuery;
+    float4 traced = 0, absorbed = 0, paths = 0;
+    uint alive = 0;
+    for (uint path = lane; path < pc.raysPerQuery; path += 64) {
+        uint base = (first + path) * stride * 9;
+        for (uint order = skipped + 1; order < stride; ++order)
+            for (uint b = 0; b < 4; ++b)
+                traced[b] += asfloat(outputData.Load((base + order * 9 + b) * 4));
+        float delay = asfloat(outputData.Load((base + pc.maxBounces * 9 + 7) * 4));
+        if (delay > 0) {
+            paths.w += delay;
+            ++alive;
+        }
+        if (path != 0) {
+            for (uint b = 0; b < 4; ++b)
+                absorbed[b] += asfloat(outputData.Load((base + b) * 4));
+            for (uint k = 0; k < 3; ++k)
+                paths[k] += asfloat(outputData.Load((base + 4 + k) * 4));
+        }
+    }
+    tailTraced[lane] = traced;
+    tailAbsorbed[lane] = absorbed;
+    tailPaths[lane] = paths;
+    tailAlive[lane] = alive;
+    AllMemoryBarrierWithGroupSync(); // every statistic is read before its slot is written
+    traced = 0;
+    absorbed = 0;
+    paths = 0;
+    alive = 0;
+    for (uint k = 0; k < 64; ++k) {
+        traced += tailTraced[k];
+        absorbed += tailAbsorbed[k];
+        paths += tailPaths[k];
+        alive += tailAlive[k];
+    }
+    float4 tail = 0, rate = 0;
+    float slowest = 0, freeMs = 0;
+    if (alive > 0 && paths.y > 0) {
+        freeMs = paths.x / paths.y / 343 * 1000;
+        for (uint b = 0; b < 4; ++b) {
+            float a = max(absorbed[b] / paths.z, kMinAbsorption);
+            if (!(a < 1) || !(traced[b] > 0))
+                continue;
+            float loss = -log(1 - a), rest = exp(-loss * float(pc.maxBounces - skipped));
+            tail[b] = traced[b] * rest / (1 - rest);
+            rate[b] = loss / freeMs;
+            slowest = slowest > 0 ? min(slowest, rate[b]) : rate[b];
+        }
+    }
+    bool rings = slowest > 0;
+    float start = rings ? paths.w / float(alive) + .5 * freeMs : 0,
+          span = rings ? min(kDecay60 / slowest, kMaxTailMs) : 0;
+    for (uint i = lane; i < strata; i += 64) {
+        float begin = float(i) / float(strata), u = (float(i) + .5) / float(strata), end = float(i + 1) / float(strata);
+        float4 before = exp(-rate * span * begin * begin),
+               after = i + 1 < strata ? exp(-rate * span * end * end) : float4(0);
+        uint base = (first + i + 1) * stride * 9;
+        for (uint b = 0; b < 4; ++b)
+            storeFloat(base + b, tail[b] * (before[b] - after[b]));
+        for (uint k = 4; k < 7; ++k)
+            storeFloat(base + k, 0);
+        storeFloat(base + 7, rings ? start + span * u * u : 0);
     }
 }

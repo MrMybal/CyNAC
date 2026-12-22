@@ -47,7 +47,8 @@ class VkNacSession {
     cynnl::Status recordSimulate(VkCommandBuffer, BufferSlice queries, BufferSlice rays, uint32_t count,
                                  uint32_t raysPerQuery, float doorOpen, uint32_t seed = 42);
     // General triangle geometry, diffuse multi-bounce paths + shadow connections.
-    // Output count per query = paths*(maxBounces+1), suitable for recordResolve.
+    // Output count per query = paths*(maxBounces+1), suitable for recordResolve. A second pass adds the
+    // reverberation after the last bounce, as traceAcousticRays does.
     // `scene` holds NacAcousticScene::writeGpu() bytes; layout = NacAcousticScene::layout().
     // BVH traversal (O(log triangles) per ray), same results as traceAcousticRays(query, scene, ...).
     cynnl::Status recordTrace(VkCommandBuffer, BufferSlice queries, BufferSlice scene, BufferSlice rays,

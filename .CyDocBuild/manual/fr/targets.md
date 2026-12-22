@@ -59,9 +59,27 @@ les deux produisent les mêmes rayons.
 `TraceConfig` propose par défaut 256 trajets, quatre rebonds et seed 42.
 Le flux aléatoire de chaque trajet est dérivé de la graine par un hachage PCG.
 Allouez `paths*(maxBounces+1)` sorties par paire. La case zéro du trajet zéro
-porte l’énergie directe ; la case bounce+1 sa connexion réfléchie. Les limites
+porte l’énergie directe ; la case bounce+1 sa connexion réfléchie. La case zéro
+des autres trajets porte la [queue de réverbération](doc:targets#tail). Les limites
 de référence sont 2048 trajets et 16 rebonds ; la visibilité directe traverse
 au plus 64 surfaces. Voir le [contrat des buffers GPU](doc:vulkan#buffers).
+
+### Après le dernier rebond {#tail}
+
+Une pièce réfléchissante résonne pendant des centaines de rebonds, bien plus qu’on
+n’en suit. Le traceur calcule la suite : il mesure l’absorption moyenne et le libre
+parcours moyen sur ses propres trajets, puis prolonge la décroissance avec la
+**formule d’Eyring**. Une ouverture vers l’extérieur compte comme un mur totalement
+absorbant. L’énergie va dans la case zéro des trajets 1, 2…, sous forme
+d’échantillons réfléchis étalés jusqu’à -60 dB ; le champ étant alors diffus, ces
+échantillons n’ont pas de direction d’arrivée. Il faut au moins deux trajets et un
+rebond, et rien n’est ajouté quand tous les trajets ont quitté la scène.
+
+Le résultat suit les murs, pas `maxBounces` : dans une boîte de 10 × 8 × 4 m, RT60
+reste à 2 % d’Eyring pour le béton à 2 et 8 kHz et pour le bois, avec 4 ou 16
+rebonds. Plus de rebonds décrivent mieux les premières réflexions, et comptent quand
+l’absorption est très inégale ou que des pièces communiquent : la formule suppose un
+seul volume bien mélangé.
 
 ## Scène analytique à deux pièces {#simulator}
 

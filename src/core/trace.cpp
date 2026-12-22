@@ -10,6 +10,9 @@ namespace {
 constexpr float kInf = std::numeric_limits<float>::infinity();
 constexpr float kMiss = 1e30f; // finite "no hit" sentinel (hit distances are <= 1e5)
 constexpr uint32_t kStackSize = 64, kMaxDepth = 48, kMaxLeaf = 8, kBins = 12;
+constexpr float kDecay60 = 13.81551056f; // ln(10^6): -60 dB
+constexpr float kMinAbsorption = 1e-4f;  // a room without any loss would ring forever
+constexpr float kMaxTailMs = 16000;      // longest window of the resolver
 Vec3 cross(Vec3 a, Vec3 b) noexcept {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
@@ -152,6 +155,71 @@ Bands visibility(const SceneView &s, Vec3 from, Vec3 to) noexcept {
     }
     return remain <= .002f ? result : Bands{0, 0, 0, 0};
 }
+// Eyring's mean absorption and mean free path, measured on the segments that go from wall to wall. The first
+// one of a path starts at the source, which may be close to one wall: it only counts when it is alone.
+// Absorptions are summed, not reflectances: near 1, rounding would swamp the little that is lost.
+struct WallStats {
+    std::array<double, 4> absorbed{}; // part lost at the end of each segment (all of it when it hit nothing)
+    double travelled = 0;             // metres, over the hits
+    uint32_t hits = 0, segments = 0;
+};
+// Continues the reverberation after the last traced bounce. In a diffuse field each order of reflection
+// brings r times the energy of the previous one, l / c later (r: mean reflectance, l: mean free path): the
+// orders that were not traced are the rest of a geometric series whose first terms are the traced ones, and
+// they fade as Eyring's formula says, RT60 = 13.8 l / (-c ln r). That energy goes to slot 0 of the paths 1..,
+// spread over time down to -60 dB; the field is diffuse by then, so these samples have no direction.
+// Mirrored by ExtendReverbTail in shaders/kernels/acoustics.slang.
+void extendTail(std::span<NacRaySample> out, const TraceConfig &cfg, const WallStats &walls) noexcept {
+    const uint32_t stride = cfg.maxBounces + 1, strata = cfg.paths - 1;
+    if (strata == 0 || walls.hits == 0)
+        return;
+    // The first orders still depend on where the source is: the second half gives the level.
+    const uint32_t skipped = cfg.maxBounces / 2, orders = cfg.maxBounces - skipped;
+    std::array<double, 4> traced{};
+    double lastDelay = 0;
+    uint32_t alive = 0;
+    for (uint32_t path = 0; path < cfg.paths; ++path) {
+        auto slots = out.subspan(size_t(path) * stride, stride);
+        for (uint32_t order = skipped + 1; order < stride; ++order)
+            for (size_t b = 0; b < 4; ++b)
+                traced[b] += slots[order].energy[b];
+        if (slots[cfg.maxBounces].delayMs > 0) {
+            lastDelay += slots[cfg.maxBounces].delayMs;
+            ++alive;
+        }
+    }
+    if (alive == 0) // every path left the scene: nothing is left to ring
+        return;
+    const float freeMs = float(walls.travelled / walls.hits) / 343 * 1000;
+    Bands tail{}, rate{}; // energy, and decay per millisecond
+    float slowest = 0;
+    for (size_t b = 0; b < 4; ++b) {
+        const float a = std::max(float(walls.absorbed[b] / walls.segments), kMinAbsorption);
+        if (!(a < 1) || !(traced[b] > 0))
+            continue;
+        const float loss = -std::log(1 - a), rest = std::exp(-loss * float(orders));
+        tail[b] = float(traced[b]) * rest / (1 - rest);
+        rate[b] = loss / freeMs;
+        slowest = slowest > 0 ? std::min(slowest, rate[b]) : rate[b];
+    }
+    if (!(slowest > 0))
+        return;
+    // Order n + 1 stands for [n + 1/2, n + 3/2] free paths. Strata are finer at the beginning, and each holds
+    // the exact energy of its interval: their sum does not depend on how many there are.
+    const float start = float(lastDelay / alive) + .5f * freeMs,
+                span = std::min(kDecay60 / slowest, kMaxTailMs);
+    Bands before{1, 1, 1, 1};
+    for (uint32_t i = 0; i < strata; ++i) {
+        const float u = (float(i) + .5f) / float(strata), end = float(i + 1) / float(strata);
+        auto &ray = out[size_t(i + 1) * stride];
+        ray.delayMs = start + span * u * u;
+        for (size_t b = 0; b < 4; ++b) {
+            const float after = i + 1 < strata ? std::exp(-rate[b] * span * end * end) : 0;
+            ray.energy[b] = tail[b] * (before[b] - after);
+            before[b] = after;
+        }
+    }
+}
 cynnl::Status trace(const NacQuery &q, const SceneView &mesh, std::span<NacRaySample> out,
                     TraceConfig cfg) noexcept {
     if (cfg.paths == 0 || cfg.paths > 2048 || cfg.maxBounces > 16 ||
@@ -162,15 +230,28 @@ cynnl::Status trace(const NacQuery &q, const SceneView &mesh, std::span<NacRaySa
     out[0].direct = 1;
     out[0].delayMs = length(q.sourcePos - q.listenerPos) / 343 * 1000;
     out[0].arrivalDir = normalized(q.sourcePos - q.listenerPos);
+    WallStats walls;
     for (uint32_t path = 0; path < cfg.paths; ++path) {
         uint32_t state = pathSeed(cfg.seed, path);
         Vec3 origin = q.sourcePos, dir = sphere(state);
         float distance = 0;
-        Bands energy{1, 1, 1, 1};
+        Bands energy{1, 1, 1, 1}, absorbed{};
+        float travelled = 0;
+        uint32_t hits = 0, segments = 0;
         for (uint32_t bounce = 0; bounce < cfg.maxBounces; ++bounce) {
             auto h = intersect(mesh, origin, dir, 100000);
-            if (h.index == mesh.triangles.size())
+            const bool counted = bounce > 0 || cfg.maxBounces == 1;
+            segments += counted;
+            if (h.index == mesh.triangles.size()) {
+                if (counted)
+                    for (float &a : absorbed)
+                        a += 1;
                 break;
+            }
+            if (counted) {
+                ++hits;
+                travelled += h.t;
+            }
             Vec3 point = origin + dir * h.t;
             distance += h.t;
             auto &tri = mesh.triangles[h.index];
@@ -179,7 +260,10 @@ cynnl::Status trace(const NacQuery &q, const SceneView &mesh, std::span<NacRaySa
                               ? std::clamp(tri.material.absorption[b], 0.f, 1.f)
                               : 1;
                 float t = std::isfinite(tri.transmission[b]) ? std::clamp(tri.transmission[b], 0.f, 1.f) : 0;
-                energy[b] *= std::max(0.f, 1 - a - t);
+                const float r = std::max(0.f, 1 - a - t);
+                energy[b] *= r;
+                if (counted)
+                    absorbed[b] += 1 - r;
             }
             Vec3 delta = q.listenerPos - point;
             float listenerDistance = length(delta);
@@ -195,7 +279,15 @@ cynnl::Status trace(const NacQuery &q, const SceneView &mesh, std::span<NacRaySa
             dir = normalized(h.normal + sphere(state));
             origin = point + h.normal * .002f;
         }
+        if (path == 0) // its slot 0 holds the direct sound: the GPU cannot keep its statistics there
+            continue;
+        for (size_t b = 0; b < 4; ++b)
+            walls.absorbed[b] += absorbed[b];
+        walls.travelled += travelled;
+        walls.hits += hits;
+        walls.segments += segments;
     }
+    extendTail(out, cfg, walls);
     return {};
 }
 // Binned SAH builder.

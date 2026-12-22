@@ -54,9 +54,25 @@ the same rays.
 `TraceConfig` defaults to 256 paths, four bounces and seed 42. Each path's
 random stream is derived from the seed through a PCG hash. Allocate
 `paths*(maxBounces+1)` output samples per pair. Slot zero of path zero carries
-direct energy; slot bounce+1 carries its reflected connection. The reference
+direct energy; slot bounce+1 carries its reflected connection. Slot zero of the
+other paths carries the [reverberation tail](doc:targets#tail). The reference
 limits are 2048 paths and 16 bounces, and direct visibility traverses at most
 64 surfaces. See the [GPU buffer contract](doc:vulkan#buffers).
+
+### After the last bounce {#tail}
+
+A reflective room rings for hundreds of bounces, far more than are traced. The
+tracer computes the rest: it measures the mean absorption and the mean free path
+on its own paths, and continues the decay with **Eyring's formula**. An opening to
+the outside counts as a fully absorbing wall. The energy goes to slot zero of paths
+1, 2…, as reflected samples spread down to -60 dB; the field is diffuse by then, so
+these samples have no arrival direction. At least two paths and one bounce are
+needed, and nothing is added when every path left the scene.
+
+The result follows the walls, not `maxBounces`: in a 10 × 8 × 4 m box, RT60 stays
+within 2% of Eyring for concrete at 2 and 8 kHz and for wood, with 4 or 16 bounces.
+More bounces describe the first reflections better, and matter when absorption is
+very uneven or when rooms are coupled: the formula assumes a single well-mixed space.
 
 ## Analytical two-room scene {#simulator}
 

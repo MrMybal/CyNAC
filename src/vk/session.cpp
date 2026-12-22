@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <ExtendReverbTail_spv.hpp>
 #include <PackAcousticParams_spv.hpp>
 #include <PrepareAcousticQueries_spv.hpp>
 #include <ResolveAcousticTargets_spv.hpp>
@@ -31,7 +32,7 @@ struct Push {
 };
 // Matches `struct Push` in shaders/kernels/acoustics.slang (<= 128 bytes, the guaranteed minimum).
 static_assert(sizeof(Push) == 112);
-enum Kernel : size_t { Prepare, Pack, Unpack, Resolve, Simulate, Trace, KernelCount };
+enum Kernel : size_t { Prepare, Pack, Unpack, Resolve, Simulate, Trace, Tail, KernelCount };
 } // namespace
 struct VkNacSession::Impl {
     cynnl::vk::VkContext ctx;
@@ -142,10 +143,11 @@ cynnl::Result<VkNacSession> VkNacSession::create(const cynnl::vk::VkContext &ctx
     const std::array<std::span<const uint32_t>, KernelCount> code{
         shaders::getPrepareAcousticQueriesSpv(), shaders::getPackAcousticParamsSpv(),
         shaders::getUnpackAcousticParamsSpv(),   shaders::getResolveAcousticTargetsSpv(),
-        shaders::getSimulateMultiRoomSpv(),      shaders::getTraceAcousticRaysSpv()};
-    const std::array<const char *, KernelCount> names{"PrepareAcousticQueries", "PackAcousticParams",
-                                                      "UnpackAcousticParams",   "ResolveAcousticTargets",
-                                                      "SimulateMultiRoom",      "TraceAcousticRays"};
+        shaders::getSimulateMultiRoomSpv(),      shaders::getTraceAcousticRaysSpv(),
+        shaders::getExtendReverbTailSpv()};
+    const std::array<const char *, KernelCount> names{
+        "PrepareAcousticQueries", "PackAcousticParams", "UnpackAcousticParams", "ResolveAcousticTargets",
+        "SimulateMultiRoom",      "TraceAcousticRays",  "ExtendReverbTail"};
     for (size_t i = 0; i < KernelCount; ++i) {
         cynnl::vk::ComputeKernelDesc desc;
         desc.spirv = code[i];
@@ -300,7 +302,12 @@ cynnl::Status VkNacSession::recordTrace(VkCommandBuffer cmd, BufferSlice q, Buff
     p.nodeCount = layout.nodeCount;
     p.maxBounces = cfg.maxBounces;
     s.ctx.barrierAllComputeTransfer(cmd);
-    return s.dispatch(cmd, Trace, q, rays, p, (total + 63) / 64, scene);
+    if (auto st = s.dispatch(cmd, Trace, q, rays, p, (total + 63) / 64, scene); !st)
+        return st;
+    if (cfg.maxBounces == 0 || cfg.paths == 1) // no bounce to continue, or no free slot for the tail
+        return {};
+    s.ctx.barrierComputeToCompute(cmd);
+    return s.dispatch(cmd, Tail, q, rays, p, n, scene);
 }
 cynnl::Status VkNacSession::recordEmaReadback(VkCommandBuffer cmd) {
     if (auto st = require(impl_ != nullptr); !st)

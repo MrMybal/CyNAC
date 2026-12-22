@@ -4,6 +4,12 @@
 
 Cette préversion en sources fournit une bibliothèque C++20 de paramètres acoustiques et un adaptateur Vulkan 1.3+ optionnel fondés sur CyNNL 0.4 inchangé. Le lecteur documentaire est CyDoc **0.2.0**, indépendamment de la version de CyNAC. Aucun téléchargement d’application CyNAC précompilée n’est proposé.
 
+## Changements depuis la première version
+
+Corrections de l’audit du 22 décembre 2026. Les numéros sont ceux de l’audit. L’API ne fait que s’étendre et les fichiers `.cynac` se chargent comme avant, mais **les modèles appris sur des rayons tracés sont à réapprendre** : leurs cibles étaient fausses.
+
+- **B1 — Une pièce résonne aussi longtemps que ses murs le permettent.** Le traceur s’arrêtait après `maxBounces` rebonds, et RT60 était celui de la coupure : 0,05 s avec les 4 rebonds par défaut et environ 0,3 s avec 16, quel que soit le matériau. `traceAcousticRays` et `VkNacSession::recordTrace` prolongent maintenant la réverbération avec la formule d’Eyring, à partir de l’absorption moyenne et du libre parcours moyen mesurés sur les trajets. Dans une boîte de 10 × 8 × 4 m, le bois donne 1,04 / 1,32 / 1,61 / 2,03 s (Eyring : 1,04 / 1,33 / 1,61 / 2,03 s) au lieu de 0,37 / 0,38 / 0,39 / 0,33 s. La taille de la sortie ne change pas : la queue occupe la case 0 des trajets 1 et suivants, qui restait vide.
+
 ## Disponible
 
 - Transmission, RT60 et énergie wet à quatre bandes, direction apparente et délai précoce.

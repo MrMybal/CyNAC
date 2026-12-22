@@ -208,6 +208,42 @@ void scene(VkHarness &h) {
     }
     std::cout << "BVH trace (" << cpuScene.triangles().size() << " triangles) packed error=" << worst << '\n';
     check(worst < .001f, "CPU/GPU BVH trace parity");
+    // Audit B1: the reverberation tail of the GPU is the CPU one, bounce count by bounce count.
+    auto box = NacAcousticScene::build(boxFixture({10, 8, 4}, NacMaterialAbsorption::concrete()));
+    check(box.ok(), "box build");
+    std::vector<std::byte> boxBytes(box.value().gpuBytes());
+    check(box.value().writeGpu(boxBytes), "box GPU bytes");
+    auto boxBuffer = h.buffer(boxBytes.size());
+    requireVk(boxBuffer.uploadHost(boxBytes.data(), boxBytes.size()));
+    const std::array<NacQuery, 2> bq{{{{2, 2, 1.5f}, {7, 5, 1.5f}}, {{9, 1, 3}, {1, 7, 1}}}};
+    auto bqb = h.buffer(sizeof(bq));
+    requireVk(bqb.uploadHost(bq.data(), sizeof(bq)));
+    for (TraceConfig bc : {TraceConfig{2048, 16}, TraceConfig{256, 4}, TraceConfig{65, 1}, TraceConfig{1, 16},
+                           TraceConfig{64, 0}}) {
+        const size_t per = size_t(bc.paths) * (bc.maxBounces + 1);
+        std::vector<NacRaySample> onCpu(per), onGpu(per * bq.size());
+        auto rays = h.buffer(onGpu.size() * sizeof(NacRaySample));
+        h.run([&](VkCommandBuffer cmd) {
+            requireVk(gpu.recordTrace(cmd, bqb.slice(), boxBuffer.slice(), rays.slice(), uint32_t(bq.size()),
+                                      box.value().layout(), bc));
+        });
+        requireVk(rays.downloadHost(onGpu.data(), onGpu.size() * sizeof(NacRaySample)));
+        float worstBox = 0, worstTail = 0;
+        for (size_t i = 0; i < bq.size(); ++i) {
+            requireVk(traceAcousticRays(bq[i], box.value(), onCpu, bc));
+            auto g = std::span(onGpu).subspan(i * per, per);
+            worstBox =
+                std::max(worstBox, difference(resolveAcousticTargets(onCpu), resolveAcousticTargets(g)));
+            for (size_t path = 1; path < bc.paths; ++path) {
+                auto &a = onCpu[path * (bc.maxBounces + 1)], &b = g[path * (bc.maxBounces + 1)];
+                check(b.direct == 0 && length(b.arrivalDir) == 0, "GPU tail sample left statistics behind");
+                worstTail = std::max(worstTail, std::fabs(a.delayMs - b.delayMs) / std::max(1.f, a.delayMs));
+            }
+        }
+        std::cout << "box " << bc.paths << " paths, " << bc.maxBounces
+                  << " bounces: packed error=" << worstBox << ", tail delay error=" << worstTail << '\n';
+        check(worstBox < .001f && worstTail < .001f, "CPU/GPU reverberation tail parity");
+    }
     // Moved door and custom left room on the GPU sampler.
     MultiRoomSimulator sim;
     sim.doorOpen = 1;

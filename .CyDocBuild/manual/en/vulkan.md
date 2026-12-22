@@ -66,7 +66,9 @@ ownership and CPU output visibility remain your synchronization responsibility.
 `recordResolve()` accepts consecutive rays per query; it runs one 64-thread
 workgroup per query and keeps the CPU summation order. For `recordTrace()`,
 the number of output samples per query is `paths*(maxBounces+1)`.
-Pass that value as `raysPerQuery` when resolving geometric paths.
+Pass that value as `raysPerQuery` when resolving geometric paths. A second pass,
+recorded by the same call, writes the
+[reverberation tail](doc:targets#tail) of the CPU tracer.
 
 For a BVH scene, upload `NacAcousticScene::writeGpu()` (triangles in BVH order,
 then the nodes) into one storage buffer and pass `scene.layout()` to

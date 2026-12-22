@@ -70,7 +70,8 @@ restent à la charge de votre moteur.
 groupe de 64 threads par requête et conserve l’ordre de sommation du CPU. Pour
 `recordTrace()`, le nombre de sorties par requête vaut
 `paths*(maxBounces+1)`. Passez cette valeur dans `raysPerQuery` lors de la
-résolution des trajets géométriques.
+résolution des trajets géométriques. Une seconde passe, enregistrée par le même
+appel, écrit la [queue de réverbération](doc:targets#tail) du traceur CPU.
 
 Pour une scène avec BVH, envoyez `NacAcousticScene::writeGpu()` (triangles
 dans l’ordre du BVH, puis les nœuds) dans un seul storage buffer et passez

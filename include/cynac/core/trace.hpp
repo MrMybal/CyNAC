@@ -12,6 +12,8 @@ struct NacTriangle {
     Bands transmission{};
 };
 static_assert(sizeof(NacTriangle) == 68);
+// maxBounces: reflections really traced (at most 16). What rings after them is computed: more bounces
+// follow the first reflections better, they do not make the place ring longer.
 struct TraceConfig {
     uint32_t paths = 256, maxBounces = 4, seed = 42;
 };
@@ -51,6 +53,9 @@ class NacAcousticScene {
 };
 // Output layout per query: paths*(maxBounces+1) NacRaySamples.
 // Slot 0 of path 0 is direct; slot bounce+1 is a next-event reflected path.
+// Slot 0 of the other paths is the reverberation after the last bounce (Eyring's formula, with the mean
+// absorption and the mean free path the paths measured): reflected samples without arrival direction,
+// spread down to -60 dB. It needs two paths and one bounce at least.
 // Diffuse geometric acoustics; no wave diffraction solver.
 cynnl::Status traceAcousticRays(const NacQuery &, const NacAcousticScene &, std::span<NacRaySample>,
                                 TraceConfig = {}) noexcept;

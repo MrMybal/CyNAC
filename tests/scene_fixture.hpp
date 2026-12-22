@@ -27,3 +27,20 @@ inline std::vector<cynac::NacTriangle> roomFixture(uint32_t k) {
     face({0, -4, 0}, {0, 8, 0}, {0, 0, 4}, NacMaterialAbsorption::wood(), {.2f, .1f, .02f, .005f});
     return tris;
 }
+// Closed empty box of a single material (12 triangles): the room Sabine's and Eyring's formulas describe.
+inline std::vector<cynac::NacTriangle> boxFixture(cynac::Vec3 size, cynac::NacMaterialAbsorption m) {
+    using namespace cynac;
+    std::vector<NacTriangle> tris;
+    auto face = [&](Vec3 o, Vec3 u, Vec3 v) {
+        tris.push_back({o, o + u, o + u + v, m, {}});
+        tris.push_back({o, o + u + v, o + v, m, {}});
+    };
+    const Vec3 x{size.x, 0, 0}, y{0, size.y, 0}, z{0, 0, size.z};
+    face({}, x, y);
+    face(z, x, y);
+    face({}, x, z);
+    face(y, x, z);
+    face({}, y, z);
+    face(x, y, z);
+    return tris;
+}
