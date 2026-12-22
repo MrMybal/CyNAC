@@ -92,6 +92,8 @@ Si vous changez les poids vous-même par `network()`, appelez ensuite
 acoustique et le modèle CyNNL, avec l’état de l’optimiseur. Contrôlez son Status.
 `CpuNacSession::load(path)` renvoie un nouveau Result et vérifie taille,
 format/version, checksum et compatibilité modèle/configuration.
+`CpuNacSession::loadFromMemory(bytes)` fait de même avec les octets d’un fichier
+entier, par exemple rangé dans une archive de jeu ; elle ne les garde pas.
 
 Le chargement utilise un stockage temporaire pour le contenu CyNNL embarqué.
 Effectuez ces E/S sur un thread de contrôle ou worker. Votre application doit

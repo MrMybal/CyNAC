@@ -90,6 +90,8 @@ afterwards: `infer()` keeps the previous ones until then.
 configuration and CyNNL model, including optimizer state. Check its Status.
 `CpuNacSession::load(path)` returns a new Result and validates file size,
 format/version, checksum and model/configuration compatibility.
+`CpuNacSession::loadFromMemory(bytes)` does the same with the bytes of a whole
+file, for instance one kept in a game archive; it does not keep them.
 
 A load needs temporary storage for the embedded CyNNL payload. Do file I/O on
 a control/worker thread. Maintain your own application versioning for scene

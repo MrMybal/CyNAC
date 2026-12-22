@@ -528,6 +528,24 @@ void neural() {
     for (size_t i = 0; i < 16; ++i)
         near(again[i].rt60[2], out[i].rt60[2], 1e-6f, "model roundtrip");
     {
+        // The same file inside a larger one, at an odd address, as in a game archive.
+        std::ifstream f(path, std::ios::binary);
+        std::vector<uint8_t> archive(3, 0xee);
+        archive.insert(archive.end(), std::istreambuf_iterator<char>(f), {});
+        archive.push_back(0xee);
+        const auto file = std::span<const uint8_t>(archive).subspan(3, archive.size() - 4);
+        auto fromMemory = CpuNacSession::loadFromMemory(file);
+        std::array<NacAcousticParams, 16> same{};
+        check(fromMemory.ok() && fromMemory.value().infer(q, same).ok(), "load from memory");
+        check(std::memcmp(&same, &again, sizeof(same)) == 0, "file and memory give two models");
+        for (size_t size : {size_t(0), size_t(4), size_t(12), file.size() / 2, file.size() - 1})
+            check(!CpuNacSession::loadFromMemory(file.first(size)).ok(), "reject truncated memory");
+        check(!CpuNacSession::loadFromMemory(std::span<const uint8_t>(archive).subspan(3)).ok(),
+              "reject trailing bytes");
+        archive[33] ^= 0xff;
+        check(!CpuNacSession::loadFromMemory(file).ok(), "reject corrupt memory");
+    }
+    {
         std::fstream f(path, std::ios::binary | std::ios::in | std::ios::out);
         f.seekp(30);
         f.put('\xff');

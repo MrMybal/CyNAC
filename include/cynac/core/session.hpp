@@ -6,7 +6,7 @@
 #include <memory>
 namespace cynac {
 // Worker-thread API. All neural work is delegated to unmodified CyNNL (>= 0.3).
-// All scratch memory is reserved by create()/load(): train(), infer() and publish() do not
+// All scratch memory is reserved by create()/load*(): train(), infer() and publish() do not
 // allocate afterwards (inference runs through a cynnl::CpuInferWorkspace, in chunks).
 // Threads: the training side (train, save, network, syncInference) and the inference side (infer, publish)
 // may run at the same time, one thread each. Inference reads weights of its own, replaced at the end of each
@@ -25,6 +25,8 @@ class CpuNacSession {
     // Atomic replacement: written to a sibling temporary file, then renamed.
     cynnl::Status save(const std::filesystem::path &) const;
     static cynnl::Result<CpuNacSession> load(const std::filesystem::path &);
+    // The bytes of a whole .cynac file, from an archive for instance: any alignment, not kept.
+    static cynnl::Result<CpuNacSession> loadFromMemory(std::span<const uint8_t>);
     const NacConfig &config() const noexcept { return config_; }
     // The network being trained. Call syncInference() after changing its weights by hand: infer() and
     // publish() do not see them before.

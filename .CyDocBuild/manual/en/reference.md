@@ -38,6 +38,7 @@ cynnl::Status publish(std::span<const NacQuery>, LockFreeAcousticReader&,
 void syncInference() noexcept;
 cynnl::Status save(const std::filesystem::path&) const;
 static cynnl::Result<CpuNacSession> load(const std::filesystem::path&);
+static cynnl::Result<CpuNacSession> loadFromMemory(std::span<const uint8_t>);
 ```
 
 

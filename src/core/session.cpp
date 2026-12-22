@@ -211,10 +211,17 @@ cynnl::Result<CpuNacSession> CpuNacSession::load(const std::filesystem::path &pa
     in.seekg(0);
     std::vector<uint8_t> bytes(static_cast<size_t>(size));
     in.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
-    if (!in || !std::equal(kMagic.begin(), kMagic.end(), bytes.begin()))
+    if (!in)
+        return cynnl::Status::error(cynnl::StatusCode::IoError, "Cannot read .cynac");
+    return loadFromMemory(bytes);
+}
+cynnl::Result<CpuNacSession> CpuNacSession::loadFromMemory(std::span<const uint8_t> bytes) {
+    if (bytes.size() < kHeaderBytes + 4 || bytes.size() > kMaxFileBytes)
+        return cynnl::Status::error(cynnl::StatusCode::InvalidFormat, "Invalid .cynac size");
+    if (!std::equal(kMagic.begin(), kMagic.end(), bytes.begin()))
         return cynnl::Status::error(cynnl::StatusCode::InvalidFormat, "Invalid .cynac header/version");
     size_t crcPos = bytes.size() - 4;
-    if (take(bytes, crcPos) != cynnl::crc32(std::span<const uint8_t>(bytes).first(bytes.size() - 4)))
+    if (take(bytes, crcPos) != cynnl::crc32(bytes.first(bytes.size() - 4)))
         return cynnl::Status::error(cynnl::StatusCode::ChecksumMismatch, "Corrupt .cynac checksum");
     size_t pos = kMagic.size();
     NacConfig cfg;
@@ -234,7 +241,7 @@ cynnl::Result<CpuNacSession> CpuNacSession::load(const std::filesystem::path &pa
     uint32_t modelSize = take(bytes, pos);
     if (!validConfig(cfg) || ema > 1 || modelSize != bytes.size() - pos - 4)
         return cynnl::Status::error(cynnl::StatusCode::InvalidFormat, "Invalid .cynac metadata");
-    auto net = cynnl::deserializeNetwork(std::span<const uint8_t>(bytes).subspan(pos, modelSize));
+    auto net = cynnl::deserializeNetwork(bytes.subspan(pos, modelSize));
     if (!net)
         return net.status();
     return adopt(cfg, std::move(net.value()));
