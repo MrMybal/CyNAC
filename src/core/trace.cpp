@@ -269,8 +269,10 @@ cynnl::Status trace(const NacQuery &q, const SceneView &mesh, std::span<NacRaySa
             float listenerDistance = length(delta);
             Bands vis = visibility(mesh, point + h.normal * .002f, q.listenerPos);
             float cosine = std::max(0.f, dot(h.normal, normalized(delta)));
-            float weight = cosine / (3.141592654f * std::max(.25f, listenerDistance * listenerDistance) *
-                                     float(cfg.paths));
+            // Reference: a direct sound of energy 1 at 1 m. The source then emits 4 pi, shared by the paths;
+            // a diffuse wall sends cos / (pi d^2) of what it reflects: 4 cos / d^2 per path.
+            float weight =
+                4 * cosine / (std::max(.25f, listenerDistance * listenerDistance) * float(cfg.paths));
             auto &ray = out[size_t(path) * (cfg.maxBounces + 1) + bounce + 1];
             for (size_t b = 0; b < 4; ++b)
                 ray.energy[b] = energy[b] * vis[b] * weight;

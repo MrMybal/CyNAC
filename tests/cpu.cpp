@@ -233,7 +233,7 @@ void reverberation() {
     } rooms[]{{"concrete", NacMaterialAbsorption::concrete()},
               {"wood", NacMaterialAbsorption::wood()},
               {"absorbing", {{.2f, .3f, .4f, .5f}}}};
-    float worst = 0;
+    float worst = 0, worstLevel = 0;
     for (auto &room : rooms) {
         auto built = NacAcousticScene::build(boxFixture(size, room.material));
         check(built.ok(), "box build");
@@ -252,11 +252,23 @@ void reverberation() {
                 std::cout << ' ' << p.rt60[b] << '/' << eyring;
                 worst = std::max(worst, std::fabs(p.rt60[b] / eyring - 1));
             }
+            // Audit B2: relative to the direct sound at 1 m, a diffuse field holds 16 pi / A, or 312 T / V.
+            // It fades with the distance to the source, exp(-0.04 r / T): Barron's revised theory.
+            std::cout << ", wet dB traced/Barron:";
+            for (size_t b = 0; b < 4; ++b) {
+                const float t = .161f * volume / (-surface * std::log(1 - room.material.absorption[b])),
+                            level =
+                                10 * std::log10(312 * t / volume *
+                                                std::exp(-.04f * length(q.listenerPos - q.sourcePos) / t));
+                std::cout << ' ' << p.wetDb[b] << '/' << level;
+                worstLevel = std::max(worstLevel, std::fabs(p.wetDb[b] - level));
+            }
             std::cout << '\n';
         }
     }
-    std::cout << "box RT60 worst error " << worst * 100 << "%\n";
+    std::cout << "box RT60 worst error " << worst * 100 << "%, level " << worstLevel << " dB\n";
     check(worst < .15f, "box RT60 does not follow its walls (Eyring)");
+    check(worstLevel < 1, "box reverberant level is not relative to the direct sound at 1 m");
 }
 void mailbox() {
     using namespace cynac;

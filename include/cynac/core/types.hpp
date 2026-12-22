@@ -43,6 +43,8 @@ struct NacQuery {
     Vec3 sourcePos, listenerPos;
 };
 static_assert(sizeof(NacQuery) == 6 * sizeof(float));
+// Energies are relative to one reference: the direct sound of the source at 1 m, in the open. The dry signal
+// is this reference times transmission, before the host's own distance attenuation (1 / d^2 in energy).
 struct NacAcousticParams {
     Bands transmission{1, 1, 1, 1};
     Bands rt60{0.05f, 0.05f, 0.05f, 0.05f};
@@ -67,7 +69,8 @@ struct NacMaterialAbsorption {
     static NacMaterialAbsorption carpet() noexcept { return {{.12f, .4f, .7f, .8f}}; }
     static NacMaterialAbsorption glass() noexcept { return {{.18f, .06f, .04f, .03f}}; }
 };
-// Each ray is an unbiased energy contribution including its Monte Carlo weight.
+// Each ray is an unbiased energy contribution including its Monte Carlo weight, relative to the direct sound
+// at 1 m: a source that is 1 there emits 4 pi.
 // direct!=0: ballistic/portal transmission. direct==0: reflected impulse response.
 struct NacRaySample {
     Bands energy{};

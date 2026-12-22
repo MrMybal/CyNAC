@@ -16,6 +16,8 @@ contributions including their Monte Carlo weight, world-space arrival direction,
 delay in milliseconds and a `uint32_t direct` flag. Nonzero direct denotes a
 ballistic/portal transmission contribution; zero denotes reflected impulse energy.
 Do not pass unweighted identical rays and expect a sample-count-independent sum.
+Energies are relative to the direct sound at 1 m
+([reference level](doc:parameters#reference)): N paths leaving a source share 4π.
 
 ## Resolve targets {#resolve}
 
@@ -86,5 +88,7 @@ allocates ray storage and resolves parameters.
 
 This simulator uses Sabine decay, a frequency-dependent wall and an analytical
 portal trajectory. It is an acoustic demonstration, not a wave ground truth.
+Its reverberant energy is a constant of the demonstration, not computed from the
+rooms: only the tracer follows the [reference level](doc:parameters#reference).
 CPU and GPU samplers use different deterministic PRNGs. Applications may replace
 both samplers with engine-native rays while retaining the resolver and learner.

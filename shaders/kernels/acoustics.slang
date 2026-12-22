@@ -448,8 +448,8 @@ float3 sphereDirection(inout uint state) {
         float listenerDistance = length(delta);
         float4 vis = meshVisibility(point + h.normal * .002, listener);
         float cosine = max(0.0, dot(h.normal, nacNormalize(delta)));
-        float weight =
-            cosine / (3.141592654 * max(.25, listenerDistance * listenerDistance) * float(pc.raysPerQuery));
+        // Reference: a direct sound of energy 1 at 1 m (4 pi emitted, see src/core/trace.cpp).
+        float weight = 4 * cosine / (max(.25, listenerDistance * listenerDistance) * float(pc.raysPerQuery));
         uint base = (index * stride + bounce + 1) * 9;
         for (uint b = 0; b < 4; ++b)
             storeFloat(base + b, energy[b] * vis[b] * weight);

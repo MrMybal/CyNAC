@@ -16,7 +16,9 @@ contributions énergétiques avec leur poids Monte-Carlo, une direction d’arri
 dans le monde, un délai en millisecondes et un indicateur `uint32_t direct`.
 Une valeur non nulle désigne une contribution balistique/par portail ; zéro
 désigne une énergie d’impulsion réfléchie. Des rayons identiques non pondérés
-ne produisent pas une somme indépendante du nombre d’échantillons.
+ne produisent pas une somme indépendante du nombre d’échantillons. Les énergies sont
+relatives au son direct à 1 m ([niveau de référence](doc:parameters#reference)) : N
+trajets partant d’une source se partagent 4π.
 
 ## Agréger les cibles {#resolve}
 
@@ -93,6 +95,8 @@ mêmes pièces. `sample(query, rays, seed)` écrit dans le stockage fourni ;
 
 Le simulateur utilise une décroissance de Sabine, un mur dépendant de la
 fréquence et un trajet analytique par la porte. C’est une démonstration
-acoustique, pas une vérité terrain ondulatoire. Les générateurs CPU et GPU
+acoustique, pas une vérité terrain ondulatoire. Son énergie réverbérée est une
+constante de la démonstration, pas un calcul d’après les pièces : seul le traceur suit
+le [niveau de référence](doc:parameters#reference). Les générateurs CPU et GPU
 emploient des PRNG déterministes différents. Votre application peut les remplacer
 par ses rayons natifs et conserver l’agrégateur ainsi que l’apprentissage.

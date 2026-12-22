@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Physical ABI: 16 scalar floats. Energy transmission, seconds, energy dB,
 // world arrival direction (listener -> apparent source), milliseconds.
+// Reference of the energies: the direct sound of the source at 1 m, in the open.
 struct NacAcousticParams {
     float4 transmission;
     float4 rt60;
