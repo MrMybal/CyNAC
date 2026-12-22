@@ -270,6 +270,124 @@ void reverberation() {
     check(worst < .15f, "box RT60 does not follow its walls (Eyring)");
     check(worstLevel < 1, "box reverberant level is not relative to the direct sound at 1 m");
 }
+// Audit A3: rectangular rooms against Sabine's formula, from the rays to what the network answers. The
+// resolver alone is exact on a perfect decay: only a real room shows what the tracer gets wrong.
+void sabine() {
+    using namespace cynac;
+    const NacMaterialAbsorption hard{{.05f, .06f, .08f, .1f}}, furnished{{.15f, .2f, .25f, .3f}};
+    struct {
+        const char *name;
+        Vec3 size;
+        NacMaterialAbsorption walls, floor;
+        NacQuery q;
+    } rooms[]{
+        {"small hard room", {5, 4, 2.5f}, hard, hard, {{1, 1, 1.5f}, {4, 3, 1.5f}}},
+        {"hard room", {10, 8, 4}, hard, hard, {{2, 2, 1.5f}, {7, 5, 1.5f}}},
+        {"furnished room", {10, 8, 4}, furnished, furnished, {{2, 2, 1.5f}, {7, 5, 1.5f}}},
+        {"hall", {30, 20, 10}, furnished, furnished, {{5, 5, 2}, {20, 12, 2}}},
+        {"carpet on the floor", {10, 8, 4}, hard, {{.1f, .2f, .3f, .4f}}, {{2, 2, 1.5f}, {7, 5, 1.5f}}}};
+    float worstTime = 0, worstLevel = 0;
+    for (auto &room : rooms) {
+        const Vec3 s = room.size;
+        const float volume = s.x * s.y * s.z, floor = s.x * s.y,
+                    surface = 2 * (s.x * s.y + s.y * s.z + s.x * s.z);
+        auto mesh = boxFixture(s, room.walls);
+        mesh[0].material = mesh[1].material = room.floor; // the first face of the box is z = 0
+        auto built = NacAcousticScene::build(mesh);
+        check(built.ok(), "room build");
+        // The budget of a game: few paths, other ones at each step, and the network learns their mean.
+        for (TraceConfig tc : {TraceConfig{2048, 16}, TraceConfig{64, 16}}) {
+            constexpr int kSeeds = 64;
+            const int seeds = tc.paths == 64 ? kSeeds : 1;
+            std::vector<NacRaySample> rays(size_t(tc.paths) * (tc.maxBounces + 1));
+            Bands logTime{}, level{};
+            for (int seed = 0; seed < seeds; ++seed) {
+                tc.seed = 42 + uint32_t(seed);
+                check(traceAcousticRays(room.q, built.value(), rays, tc).ok(), "room trace");
+                auto p = resolveAcousticTargets(rays);
+                for (size_t b = 0; b < 4; ++b) {
+                    logTime[b] += std::log(p.rt60[b]) / float(seeds);
+                    level[b] += p.wetDb[b] / float(seeds);
+                }
+            }
+            std::cout << room.name << ", " << tc.paths << " paths, RT60 traced/Sabine/Eyring | wet dB:";
+            for (size_t b = 0; b < 4; ++b) {
+                NacMaterialAbsorption mean;
+                mean.absorption[b] =
+                    (room.walls.absorption[b] * (surface - floor) + room.floor.absorption[b] * floor) /
+                    surface;
+                const float a = mean.absorption[b], sabineTime = sabineRt60(volume, surface, mean)[b],
+                            time = sabineTime * a / -std::log(1 - a), traced = std::exp(logTime[b]),
+                            theory = 10 * std::log10(312 * time / volume) -
+                                     .174f * length(room.q.listenerPos - room.q.sourcePos) / time;
+                std::cout << ' ' << traced << '/' << sabineTime << '/' << time << " | " << level[b] << '/'
+                          << theory;
+                // Sabine is within 5% of Eyring up to a = 0.1; above, it cannot describe the room.
+                if (a <= .1f)
+                    worstTime = std::max(worstTime, std::fabs(traced / sabineTime - 1));
+                worstTime = std::max(worstTime, std::fabs(traced / time - 1));
+                worstLevel = std::max(worstLevel, std::fabs(level[b] - theory));
+            }
+            std::cout << '\n';
+        }
+    }
+    std::cout << "rooms vs theory: RT60 " << worstTime * 100 << "%, level " << worstLevel << " dB\n";
+    check(worstTime < .1f, "traced RT60 does not follow Sabine/Eyring");
+    check(worstLevel < 1, "traced level does not follow the diffuse field");
+    // What a network learns from these rays, 64 paths a pair, asked for pairs it was not taught.
+    auto built = NacAcousticScene::build(boxFixture({10, 8, 4}, hard));
+    check(built.ok(), "lesson room build");
+    NacConfig cfg;
+    cfg.bounds = {{0, 0, 0}, {10, 8, 4}};
+    auto made = CpuNacSession::create(cfg);
+    check(made.ok(), "lesson session");
+    auto session = std::move(made.value());
+    cynnl::Rng rng(7);
+    auto place = [&] {
+        return Vec3{rng.nextUniform(.5f, 9.5f), rng.nextUniform(.5f, 7.5f), rng.nextUniform(.5f, 3.5f)};
+    };
+    TraceConfig tc{64, 16};
+    std::vector<NacRaySample> rays(size_t(tc.paths) * (tc.maxBounces + 1));
+    constexpr size_t kBatch = 32;
+    std::vector<NacQuery> lesson(32 * kBatch);
+    std::vector<NacAcousticParams> truth(lesson.size());
+    for (size_t i = 0; i < lesson.size(); ++i) {
+        lesson[i] = {place(), place()};
+        tc.seed = uint32_t(i);
+        check(traceAcousticRays(lesson[i], built.value(), rays, tc).ok(), "lesson trace");
+        truth[i] = resolveAcousticTargets(rays);
+    }
+    for (size_t step = 0; step < 1600; ++step) {
+        const size_t first = step % 32 * kBatch;
+        check(session.train(std::span(lesson).subspan(first, kBatch), std::span(truth).subspan(first, kBatch))
+                  .ok(),
+              "lesson");
+    }
+    std::array<NacQuery, 64> asked;
+    std::array<NacAcousticParams, 64> answers;
+    for (auto &q : asked)
+        q = {place(), place()};
+    check(session.infer(asked, answers).ok(), "lesson answers");
+    float learnedTime = 0, learnedLevel = 0, meanTime = 0, meanLevel = 0;
+    for (size_t b = 0; b < 4; ++b) {
+        const float sabineTime = sabineRt60(320, 304, hard)[b],
+                    time = sabineTime * hard.absorption[b] / -std::log(1 - hard.absorption[b]);
+        for (size_t i = 0; i < asked.size(); ++i) {
+            const float theory = 10 * std::log10(312 * time / 320) -
+                                 .174f * length(asked[i].listenerPos - asked[i].sourcePos) / time;
+            const float dt = std::fabs(answers[i].rt60[b] / sabineTime - 1),
+                        dl = std::fabs(answers[i].wetDb[b] - theory);
+            learnedTime = std::max(learnedTime, dt);
+            learnedLevel = std::max(learnedLevel, dl);
+            meanTime += dt / float(4 * asked.size());
+            meanLevel += dl / float(4 * asked.size());
+        }
+    }
+    std::cout << "learned room vs Sabine, 64 new pairs: RT60 " << meanTime * 100 << "% (worst "
+              << learnedTime * 100 << "%), level " << meanLevel << " dB (worst " << learnedLevel << ")\n";
+    check(meanTime < .06f && learnedTime < .15f && meanLevel < .75f && learnedLevel < 2.5f,
+          "the network does not answer the room it was taught");
+}
 void mailbox() {
     using namespace cynac;
     LockFreeAcousticReader reader(64);
@@ -496,7 +614,8 @@ void dsp() {
 } // namespace
 int main(int argc, char **argv) {
     try {
-        // Optional single test (sanitizer jobs): --acoustics, --bvh, --reverberation, --mailbox, --neural,
+        // Optional single test (sanitizer jobs): --acoustics, --bvh, --reverberation, --sabine, --mailbox,
+        // --neural,
         // --dynamic, --dsp.
         const std::string_view only = argc > 1 ? std::string_view(argv[1]) : std::string_view{};
         bool matched = only.empty();
@@ -509,6 +628,7 @@ int main(int argc, char **argv) {
         run("--acoustics", acoustics);
         run("--bvh", bvh);
         run("--reverberation", reverberation);
+        run("--sabine", sabine);
         run("--mailbox", mailbox);
         run("--neural", neural);
         run("--dynamic", dynamic);

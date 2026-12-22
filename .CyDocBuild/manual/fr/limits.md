@@ -28,6 +28,13 @@ ondulatoire. Le réseau dirigé n’impose pas exactement la réciprocité éner
 de Helmholtz. L’ajustement RT60 dépend de la densité de rayons, de la résolution
 de l’histogramme et de la troncature des fenêtres de décroissance.
 
+Les tests comparent le traceur à l’acoustique des salles : dans cinq pièces
+rectangulaires de 50 à 6 000 m³, aux murs uniformes ou avec un tapis au sol, RT60 est à
+6 % de Sabine ou d’Eyring et `wetDb` à 0,6 dB du champ diffus, avec 64 trajets moyennés
+dans le temps comme avec 2048. Un réseau entraîné sur ces rayons reste à 4 % et 0,5 dB
+en moyenne pour de nouvelles positions. Les pièces communicantes et l’absorption très
+inégale ne relèvent ni de ces formules, ni de ces tests.
+
 EMA lisse les poids, pas le graphe audio complet. Appliquez des rampes aux
 coefficients de votre module, notamment lors des déplacements, mises à jour
 manquées et changements de porte.

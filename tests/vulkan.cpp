@@ -244,6 +244,27 @@ void scene(VkHarness &h) {
                   << " bounces: packed error=" << worstBox << ", tail delay error=" << worstTail << '\n';
         check(worstBox < .001f && worstTail < .001f, "CPU/GPU reverberation tail parity");
     }
+    // Audit A3: traced and resolved on the GPU, the box follows Sabine's formula (a < 0.1).
+    {
+        const TraceConfig bc{2048, 16};
+        const uint32_t per = bc.paths * (bc.maxBounces + 1);
+        auto rays = h.buffer(uint64_t(per) * bq.size() * sizeof(NacRaySample)),
+             params = h.buffer(bq.size() * 64);
+        h.run([&](VkCommandBuffer cmd) {
+            requireVk(gpu.recordTrace(cmd, bqb.slice(), boxBuffer.slice(), rays.slice(), uint32_t(bq.size()),
+                                      box.value().layout(), bc));
+            requireVk(gpu.recordResolve(cmd, rays.slice(), params.slice(), uint32_t(bq.size()), per));
+        });
+        std::array<NacAcousticParams, 2> answer;
+        requireVk(params.downloadHost(answer.data(), sizeof(answer)));
+        const Bands theory = sabineRt60(320, 304, NacMaterialAbsorption::concrete());
+        for (auto &p : answer) {
+            std::cout << "GPU box RT60 2 and 8 kHz: " << p.rt60[2] << '/' << theory[2] << ' ' << p.rt60[3]
+                      << '/' << theory[3] << " (Sabine)\n";
+            for (size_t b : {2, 3})
+                check(std::fabs(p.rt60[b] / theory[b] - 1) < .1f, "GPU RT60 does not follow Sabine");
+        }
+    }
     // Moved door and custom left room on the GPU sampler.
     MultiRoomSimulator sim;
     sim.doorOpen = 1;
